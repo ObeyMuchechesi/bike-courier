@@ -2,13 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, errorMessage, isInsufficientFunds } from '../api/client';
 import BidModal from '../components/BidModal';
+import DeliveryPhoto from '../components/DeliveryPhoto';
+import LiveMap from '../components/LiveMap';
+import PhotoCapture from '../components/PhotoCapture';
 import { Badge, Loader, Notice, StatCard } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import {
   bidStatusLabel,
+  CATEGORIES,
   dateTime,
+  duration,
   km,
   money,
+  relativeTime,
   statusLabel,
   statusTone,
   timeLeft,
@@ -20,7 +26,8 @@ const routeQuery = (stop) =>
     ? `https://www.google.com/maps/dir/?api=1&destination=${stop.coordinates[1]},${stop.coordinates[0]}`
     : null;
 
-const steps = ['bidding', 'assigned', 'in_transit', 'delivered'];
+const steps = ['bidding', 'assigned', 'picked_up', 'in_transit', 'delivered'];
+const LIVE = ['assigned', 'picked_up', 'in_transit'];
 
 export default function DeliveryDetail() {
   const { id } = useParams();
@@ -32,8 +39,13 @@ export default function DeliveryDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
   const [bidOpen, setBidOpen] = useState(false);
+  const [otpInput, setOtpInput] = useState('');
+  const [trackingOn, setTrackingOn] = useState(false);
+  const [ratingComment, setRatingComment] = useState('');
+  const [ratingBusy, setRatingBusy] = useState(false);
 
   const isClient = user?.role === 'client';
   const isRider = user?.role === 'rider';
@@ -60,12 +72,14 @@ export default function DeliveryDetail() {
     load();
   }, [load]);
 
-  // Bidding is the only state that changes without this user acting.
+  // Everything before drop-off can change without this user acting.
   useEffect(() => {
-    if (!delivery || delivery.status !== 'bidding') return undefined;
+    if (!delivery || !['bidding', 'assigned', 'picked_up', 'in_transit'].includes(delivery.status)) {
+      return undefined;
+    }
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') load();
-    }, 9000);
+    }, 10000);
     return () => clearInterval(timer);
   }, [delivery?.status, load]);
 
@@ -75,9 +89,44 @@ export default function DeliveryDetail() {
     return Boolean(riderId) && String(riderId) === String(user._id);
   }, [delivery, user._id]);
 
+  // Stream the rider's position while the parcel is in their hands.
+  useEffect(() => {
+    if (!trackingOn || !assignedToMe) return undefined;
+    if (!delivery || !['assigned', 'picked_up', 'in_transit'].includes(delivery.status)) return undefined;
+    if (!navigator.geolocation) {
+      setNotice('This browser cannot share a location.');
+      return undefined;
+    }
+
+    const ping = () =>
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          try {
+            await api.post(`/deliveries/${id}/location`, {
+              lat: position.coords.latitude,
+              lng: position.coords.longitude,
+            });
+            setNotice(`Live location shared ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`);
+          } catch {
+            setNotice('Could not share your location — check your connection.');
+          }
+        },
+        () => {
+          setNotice('Location permission was declined.');
+          setTrackingOn(false);
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+
+    ping();
+    const timer = setInterval(ping, 15000);
+    return () => clearInterval(timer);
+  }, [trackingOn, assignedToMe, delivery?.status, id]);
+
   const run = async (label, fn) => {
     setBusy(label);
     setActionError('');
+    setNotice('');
     try {
       await fn();
     } catch (err) {
@@ -95,17 +144,28 @@ export default function DeliveryDetail() {
       if (data.wallet) setWallet(data.wallet);
     });
 
-  const start = () =>
-    run('start', async () => {
-      const { data } = await api.post(`/deliveries/${id}/status`, { status: 'in_transit' });
+  const advance = (status, label) =>
+    run(label, async () => {
+      const { data } = await api.post(`/deliveries/${id}/status`, { status });
       setDelivery(data.delivery);
     });
 
   const complete = () => {
-    if (!window.confirm('Mark this delivery as delivered? This cannot be undone.')) return;
+    if (otpInput.trim().length !== 4) {
+      setActionError('Ask the client for the 4-digit handover code.');
+      return;
+    }
     run('complete', async () => {
-      const { data } = await api.post(`/deliveries/${id}/status`, { status: 'delivered' });
+      const { data } = await api.post(`/deliveries/${id}/status`, {
+        status: 'delivered',
+        otp: otpInput.trim(),
+      });
       setDelivery(data.delivery);
+      if (data.wallet) setWallet(data.wallet);
+      if (data.charging?.commission) {
+        setNotice(`Delivered. ${money(data.charging.commission)} commission was deducted from your wallet.`);
+      }
+      setTrackingOn(false);
     });
   };
 
@@ -126,6 +186,20 @@ export default function DeliveryDetail() {
     });
   };
 
+  const rate = async (score) => {
+    setRatingBusy(true);
+    setActionError('');
+    try {
+      const { data } = await api.post(`/deliveries/${id}/rate`, { score, comment: ratingComment });
+      setDelivery(data.delivery);
+      setNotice('Thanks — your rating helps good riders stand out.');
+    } catch (err) {
+      setActionError(errorMessage(err, 'Could not save your rating.'));
+    } finally {
+      setRatingBusy(false);
+    }
+  };
+
   if (loading) return <Loader label="Loading delivery…" />;
   if (error) {
     return (
@@ -141,8 +215,10 @@ export default function DeliveryDetail() {
 
   const stepIndex = steps.indexOf(delivery.status);
   const pickupMaps = routeQuery(delivery.pickup?.coordinates ? delivery.pickup : null);
+  const dropoffMaps = routeQuery(delivery.dropoff?.coordinates ? delivery.dropoff : null);
   const clientPhone = delivery.client?.phone;
   const riderPhone = delivery.assignedRider?.phone;
+  const showTracking = delivery.tracking && ['picked_up', 'in_transit'].includes(delivery.status);
 
   return (
     <div className="space-y-6">
@@ -158,6 +234,7 @@ export default function DeliveryDetail() {
           <p className="mt-1 text-sm text-slate-500">
             Posted {dateTime(delivery.createdAt)} · {delivery.bidCount} {delivery.bidCount === 1 ? 'bid' : 'bids'}
             {delivery.distanceKm ? ` · ${km(delivery.distanceKm)}` : ''}
+            {delivery.estimatedMinutes ? ` · ~${duration(delivery.estimatedMinutes)}` : ''}
           </p>
         </div>
         <Link to="/dashboard" className="btn-ghost">
@@ -166,6 +243,7 @@ export default function DeliveryDetail() {
       </div>
 
       {actionError && <Notice tone="error">{actionError}</Notice>}
+      {notice && <Notice tone="success">{notice}</Notice>}
 
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-5">
@@ -194,13 +272,8 @@ export default function DeliveryDetail() {
                   <p className={`text-sm ${delivery.unlocked ? 'text-slate-900' : 'italic text-slate-500'}`}>
                     {delivery.dropoff?.address || delivery.dropoff?.area}
                   </p>
-                  {delivery.unlocked && routeQuery(delivery.dropoff?.coordinates ? delivery.dropoff : null) && (
-                    <a
-                      href={routeQuery(delivery.dropoff)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-semibold text-emerald-700 hover:underline"
-                    >
+                  {delivery.unlocked && dropoffMaps && (
+                    <a href={dropoffMaps} target="_blank" rel="noreferrer" className="text-xs font-semibold text-emerald-700 hover:underline">
                       Open in Maps
                     </a>
                   )}
@@ -212,26 +285,80 @@ export default function DeliveryDetail() {
               <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{delivery.description}</p>
             )}
 
-            <dl className="mt-5 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+            <dl className="mt-5 grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-xs uppercase tracking-wide text-slate-400">Category</dt>
+                <dd className="font-medium text-slate-900">
+                  {delivery.parcelCategory ? CATEGORIES[delivery.parcelCategory] : '—'}
+                </dd>
+              </div>
               <div>
                 <dt className="text-xs uppercase tracking-wide text-slate-400">Weight</dt>
-                <dd className="font-medium text-slate-900">{delivery.weight || '—'}</dd>
+                <dd className="font-medium text-slate-900">{delivery.weightKg ? `${delivery.weightKg} kg` : '—'}</dd>
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-wide text-slate-400">Size</dt>
-                <dd className="font-medium text-slate-900">{delivery.dimensions || '—'}</dd>
+                <dd className="font-medium text-slate-900">{delivery.dimensionsLabel || '—'}</dd>
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-wide text-slate-400">Distance</dt>
                 <dd className="font-medium text-slate-900">{delivery.distanceKm ? km(delivery.distanceKm) : '—'}</dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">Budget</dt>
+                <dt className="text-xs uppercase tracking-wide text-slate-400">Ride time</dt>
                 <dd className="font-medium text-slate-900">
-                  {delivery.offeredAmount ? money(delivery.offeredAmount) : 'Open'}
+                  {delivery.estimatedMinutes ? duration(delivery.estimatedMinutes) : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase tracking-wide text-slate-400">
+                  {delivery.finalAmount ? 'Agreed' : 'Budget'}
+                </dt>
+                <dd className="font-medium text-slate-900">
+                  {delivery.finalAmount
+                    ? money(delivery.finalAmount)
+                    : delivery.offeredAmount
+                      ? money(delivery.offeredAmount)
+                      : 'Open'}
                 </dd>
               </div>
             </dl>
+
+            {(delivery.isFragile || delivery.requiresInsulatedBag) && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {delivery.isFragile && <Badge tone="amber">Fragile</Badge>}
+                {delivery.requiresInsulatedBag && <Badge tone="indigo">Needs insulated box</Badge>}
+              </div>
+            )}
+
+            {(delivery.pickupPhoto || delivery.dropoffPhoto) && (
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                {delivery.pickupPhoto && (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Pickup proof</p>
+                    <DeliveryPhoto id={delivery.pickupPhoto} alt="Parcel at pickup" />
+                  </div>
+                )}
+                {delivery.dropoffPhoto && (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Drop-off proof</p>
+                    <DeliveryPhoto id={delivery.dropoffPhoto} alt="Parcel at drop-off" />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {showTracking && (
+              <div className="mt-5">
+                <div className="mb-2 flex items-center justify-between">
+                  <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">Live location</h3>
+                  <span className="text-xs text-slate-500">
+                    {delivery.tracking.at ? `Updated ${relativeTime(delivery.tracking.at)}` : ''}
+                  </span>
+                </div>
+                <LiveMap lat={delivery.tracking.lat} lng={delivery.tracking.lng} label="Rider's last ping" />
+              </div>
+            )}
 
             {!delivery.unlocked && isRider && (
               <div className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-800 ring-1 ring-amber-200">
@@ -266,9 +393,14 @@ export default function DeliveryDetail() {
                         <div>
                           <p className="font-semibold text-slate-900">{bid.rider?.name || 'Rider'}</p>
                           <p className="text-xs text-slate-500">
-                            ★ {bid.rider?.rating?.toFixed(1) || '5.0'} · {bid.rider?.totalDeliveries || 0} deliveries
+                            ★ {bid.rider?.rating?.toFixed(1) || '5.0'} ({bid.rider?.ratingCount || 0}) ·{' '}
+                            {bid.rider?.totalDeliveries || 0} deliveries
                             {bid.rider?.vehicleType ? ` · ${VEHICLES[bid.rider.vehicleType]}` : ''}
+                            {bid.rider?.carrierCapacityKg ? ` · ${bid.rider.carrierCapacityKg} kg` : ''}
                           </p>
+                          {bid.etaMinutes && (
+                            <p className="text-xs text-slate-500">Promised ETA: {duration(bid.etaMinutes)}</p>
+                          )}
                           {bid.message && <p className="mt-1 text-xs text-slate-600">“{bid.message}”</p>}
                         </div>
                       </div>
@@ -304,6 +436,18 @@ export default function DeliveryDetail() {
         </div>
 
         <div className="space-y-5">
+          {isClient && delivery.otp && (
+            <div className="card border-2 border-emerald-200 bg-emerald-50/60 p-6 text-center">
+              <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">Handover code</p>
+              <p className="mt-2 font-mono text-4xl font-extrabold tracking-[0.4em] text-emerald-900">
+                {delivery.otp}
+              </p>
+              <p className="mt-2 text-xs text-emerald-800">
+                Give this to your rider at drop-off. It confirms the parcel reached you.
+              </p>
+            </div>
+          )}
+
           <div className="card p-6">
             <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">Progress</h2>
             <ol className="mt-4 space-y-3">
@@ -340,6 +484,9 @@ export default function DeliveryDetail() {
                   <p className="text-slate-600">
                     {delivery.assignedRider.vehicleType ? VEHICLES[delivery.assignedRider.vehicleType] : 'Rider'} · ★{' '}
                     {delivery.assignedRider.rating?.toFixed(1) || '5.0'}
+                    {delivery.assignedRider.totalDeliveries != null
+                      ? ` · ${delivery.assignedRider.totalDeliveries} deliveries`
+                      : ''}
                   </p>
                   {delivery.assignedRider.phone ? (
                     <a href={`tel:${delivery.assignedRider.phone}`} className="font-semibold text-emerald-700">
@@ -376,7 +523,9 @@ export default function DeliveryDetail() {
 
               {delivery.status === 'bidding' && !myBid && (
                 <button type="button" onClick={() => setBidOpen(true)} className="btn-primary w-full">
-                  Place a bid · {money(fees?.bid ?? 0.5)} fee
+                  {(user.totalBids || 0) < (fees?.freeBids ?? 20)
+                    ? 'Place a bid · no fee'
+                    : `Place a bid · ${money(fees?.bid ?? 0.5)} fee`}
                 </button>
               )}
 
@@ -386,6 +535,12 @@ export default function DeliveryDetail() {
                     <span className="text-slate-600">Your bid</span>
                     <span className="font-semibold text-slate-900">{money(myBid.amount)}</span>
                   </p>
+                  {myBid.etaMinutes && (
+                    <p className="mt-1 flex items-center justify-between">
+                      <span className="text-slate-600">Your ETA</span>
+                      <span className="font-medium text-slate-900">{duration(myBid.etaMinutes)}</span>
+                    </p>
+                  )}
                   <p className="mt-1 flex items-center justify-between">
                     <span className="text-slate-600">Status</span>
                     <Badge tone={myBid.status === 'accepted' ? 'emerald' : myBid.status === 'pending' ? 'indigo' : 'slate'}>
@@ -396,23 +551,127 @@ export default function DeliveryDetail() {
               )}
 
               {assignedToMe && delivery.status === 'assigned' && (
-                <button type="button" onClick={start} disabled={Boolean(busy)} className="btn-primary w-full">
-                  {busy === 'start' ? 'Starting…' : 'Start delivery'}
-                </button>
+                <>
+                  <PhotoCapture
+                    deliveryId={delivery._id}
+                    kind="pickup"
+                    label={delivery.pickupPhoto ? 'Retake pickup photo' : 'Add pickup photo'}
+                    onUploaded={(data) => setDelivery(data.delivery)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => advance('picked_up', 'pickup')}
+                    disabled={Boolean(busy)}
+                    className="btn-primary w-full"
+                  >
+                    {busy === 'pickup' ? 'Saving…' : 'Mark picked up'}
+                  </button>
+                </>
               )}
-              {assignedToMe && delivery.status === 'in_transit' && (
-                <button type="button" onClick={complete} disabled={Boolean(busy)} className="btn-dark w-full">
-                  {busy === 'complete' ? 'Saving…' : 'Mark as delivered'}
-                </button>
+
+              {assignedToMe && delivery.status === 'picked_up' && (
+                <>
+                  <PhotoCapture
+                    deliveryId={delivery._id}
+                    kind="dropoff"
+                    label={delivery.dropoffPhoto ? 'Retake drop-off photo' : 'Add drop-off photo'}
+                    onUploaded={(data) => setDelivery(data.delivery)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => advance('in_transit', 'start')}
+                    disabled={Boolean(busy)}
+                    className="btn-primary w-full"
+                  >
+                    {busy === 'start' ? 'Starting…' : 'Start the ride'}
+                  </button>
+                </>
               )}
+
+              {assignedToMe && ['picked_up', 'in_transit'].includes(delivery.status) && (
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setTrackingOn((current) => !current)}
+                    className={`w-full rounded-xl px-4 py-2 text-sm font-semibold ring-1 transition ${
+                      trackingOn
+                        ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                        : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {trackingOn ? 'Live location on — tap to stop' : 'Share live location with the client'}
+                  </button>
+
+                  <label className="label" htmlFor="otp">
+                    Handover code from the client
+                  </label>
+                  <input
+                    id="otp"
+                    value={otpInput}
+                    onChange={(event) => setOtpInput(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                    inputMode="numeric"
+                    className="input text-center font-mono text-2xl tracking-[0.4em]"
+                    placeholder="••••"
+                    maxLength={4}
+                  />
+                  <button type="button" onClick={complete} disabled={Boolean(busy)} className="btn-dark w-full">
+                    {busy === 'complete' ? 'Saving…' : 'Complete delivery'}
+                  </button>
+                </div>
+              )}
+
               {assignedToMe && delivery.status === 'delivered' && (
-                <Notice tone="success">Delivered. The client pays you the agreed price directly.</Notice>
+                <Notice tone="success">
+                  Delivered. {delivery.commissionCharged ? `${money(delivery.commissionCharged)} commission was deducted from your wallet.` : ''}{' '}
+                  The client pays you the agreed price directly.
+                </Notice>
               )}
             </div>
           )}
 
-          {isClient && delivery.status === 'assigned' && (
-            <StatCard label="Agreed price" value={money(bids.find((bid) => bid.status === 'accepted')?.amount || 0)} hint="Pay your rider on delivery" />
+          {isClient && delivery.status === 'delivered' && (
+            <div className="card p-6">
+              <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">Rate your rider</h2>
+              {delivery.rating ? (
+                <div className="mt-3 text-sm text-slate-700">
+                  <p className="text-lg text-amber-500">{'★'.repeat(delivery.rating.score)}</p>
+                  {delivery.rating.comment && <p className="mt-1 text-slate-600">“{delivery.rating.comment}”</p>}
+                </div>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  <div className="flex gap-2">
+                    {[1, 2, 3, 4, 5].map((score) => (
+                      <button
+                        key={score}
+                        type="button"
+                        onClick={() => rate(score)}
+                        disabled={ratingBusy}
+                        className="text-2xl text-amber-400 transition hover:scale-110 disabled:opacity-50"
+                        aria-label={`${score} star${score === 1 ? '' : 's'}`}
+                      >
+                        ★
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    value={ratingComment}
+                    onChange={(event) => setRatingComment(event.target.value)}
+                    className="input"
+                    placeholder="Optional note about the rider"
+                    maxLength={300}
+                  />
+                  <p className="text-xs text-slate-500">Tap a star to submit.</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {isClient && delivery.finalAmount && ['assigned', 'picked_up', 'in_transit', 'delivered'].includes(delivery.status) && (
+            <StatCard
+              label="Agreed price"
+              value={money(delivery.finalAmount)}
+              hint="Pay your rider directly on delivery"
+            />
           )}
         </div>
       </div>
@@ -422,7 +681,7 @@ export default function DeliveryDetail() {
         open={bidOpen}
         onClose={() => setBidOpen(false)}
         onDone={(bid) => {
-          setMyBid({ _id: bid._id, amount: bid.amount, status: 'pending' });
+          setMyBid({ _id: bid._id, amount: bid.amount, etaMinutes: bid.etaMinutes, status: 'pending' });
           load();
         }}
       />

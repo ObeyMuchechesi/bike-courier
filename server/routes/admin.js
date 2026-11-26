@@ -21,7 +21,7 @@ router.get('/stats', async (req, res, next) => {
       DeliveryRequest.countDocuments({ status: 'bidding', biddingEndsAt: { $gt: new Date() } }),
       Bid.countDocuments({}),
       WalletTransaction.aggregate([
-        { $match: { type: { $in: ['bid_fee', 'unlock_fee'] } } },
+        { $match: { type: { $in: ['bid_fee', 'unlock_fee', 'commission'] } } },
         { $group: { _id: null, total: { $sum: { $multiply: ['$amount', -1] } } } },
       ]),
       Wallet.aggregate([{ $group: { _id: null, total: { $sum: '$balance' } } }]),

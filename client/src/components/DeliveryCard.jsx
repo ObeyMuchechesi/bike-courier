@@ -1,6 +1,16 @@
 import { Link } from 'react-router-dom';
 import { Badge } from './ui';
-import { bidStatusLabel, km, money, relativeTime, statusLabel, statusTone, timeLeft } from '../lib/format';
+import {
+  bidStatusLabel,
+  CATEGORIES,
+  duration,
+  km,
+  money,
+  relativeTime,
+  statusLabel,
+  statusTone,
+  timeLeft,
+} from '../lib/format';
 
 export default function DeliveryCard({ job, onBid, compact = false }) {
   const pickup = job.pickup?.address || job.pickup?.area || 'Pickup';
@@ -16,13 +26,31 @@ export default function DeliveryCard({ job, onBid, compact = false }) {
             <Badge tone={statusTone[job.status]}>{statusLabel[job.status] || job.status}</Badge>
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            {[job.weight, job.dimensions, job.distanceKm ? km(job.distanceKm) : null]
+            {[
+              job.parcelCategory ? CATEGORIES[job.parcelCategory] : null,
+              job.weightKg ? `${job.weightKg} kg` : null,
+              job.distanceKm ? km(job.distanceKm) : null,
+              job.estimatedMinutes ? `~${duration(job.estimatedMinutes)}` : null,
+            ]
               .filter(Boolean)
               .join(' · ')}
           </p>
+          {(job.isFragile || job.requiresInsulatedBag) && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {job.isFragile && <span className="pill bg-amber-50 text-amber-700">Fragile</span>}
+              {job.requiresInsulatedBag && (
+                <span className="pill bg-sky-50 text-sky-700">Insulated box</span>
+              )}
+            </div>
+          )}
         </div>
         <div className="text-right">
-          {job.offeredAmount ? (
+          {job.finalAmount ? (
+            <>
+              <p className="text-xs uppercase tracking-wide text-slate-400">Agreed</p>
+              <p className="text-lg font-bold text-slate-900">{money(job.finalAmount)}</p>
+            </>
+          ) : job.offeredAmount ? (
             <>
               <p className="text-xs uppercase tracking-wide text-slate-400">Budget</p>
               <p className="text-lg font-bold text-slate-900">{money(job.offeredAmount)}</p>

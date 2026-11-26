@@ -1,26 +1,58 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import AddressPicker from '../components/AddressPicker';
 import { Notice, PageHeader } from '../components/ui';
-import { money } from '../lib/format';
+import { CATEGORY_OPTIONS, duration, km, money } from '../lib/format';
 
 const emptyStop = { address: '', lat: null, lng: null };
+const MAX_WEIGHT_KG = 10;
 
 export default function PostDelivery() {
   const navigate = useNavigate();
   const [form, setForm] = useState({
     title: '',
     description: '',
-    weight: '',
-    dimensions: '',
+    parcelCategory: 'small_parcel',
+    weightKg: '',
+    lengthCm: '',
+    widthCm: '',
+    heightCm: '',
+    isFragile: false,
+    requiresInsulatedBag: false,
     offeredAmount: '',
     biddingMinutes: 60,
   });
   const [pickup, setPickup] = useState(emptyStop);
   const [dropoff, setDropoff] = useState(emptyStop);
+  const [quote, setQuote] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (pickup.lat == null || dropoff.lat == null) {
+      setQuote(null);
+      return undefined;
+    }
+    let cancelled = false;
+    api
+      .get('/deliveries/quote', {
+        params: {
+          pickupLat: pickup.lat,
+          pickupLng: pickup.lng,
+          dropoffLat: dropoff.lat,
+          dropoffLng: dropoff.lng,
+          category: form.parcelCategory,
+        },
+      })
+      .then(({ data }) => !cancelled && setQuote(data))
+      .catch(() => !cancelled && setQuote(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [pickup.lat, pickup.lng, dropoff.lat, dropoff.lng, form.parcelCategory]);
+
+  const set = (patch) => setForm((current) => ({ ...current, ...patch }));
 
   const submit = async (event) => {
     event.preventDefault();
@@ -34,11 +66,34 @@ export default function PostDelivery() {
       setError('Pick the dropoff address from the search results so it can be mapped.');
       return;
     }
+    if (!(Number(form.weightKg) > 0)) {
+      setError('Enter the parcel weight in kilograms.');
+      return;
+    }
+    if (Number(form.weightKg) > MAX_WEIGHT_KG) {
+      setError(`Bikes carry up to ${MAX_WEIGHT_KG} kg. Split the load or use a van.`);
+      return;
+    }
 
     setBusy(true);
     try {
+      const dimensions =
+        form.lengthCm || form.widthCm || form.heightCm
+          ? {
+              lengthCm: form.lengthCm === '' ? undefined : Number(form.lengthCm),
+              widthCm: form.widthCm === '' ? undefined : Number(form.widthCm),
+              heightCm: form.heightCm === '' ? undefined : Number(form.heightCm),
+            }
+          : undefined;
+
       const { data } = await api.post('/deliveries', {
-        ...form,
+        title: form.title,
+        description: form.description,
+        parcelCategory: form.parcelCategory,
+        weightKg: Number(form.weightKg),
+        dimensions,
+        isFragile: form.isFragile,
+        requiresInsulatedBag: form.requiresInsulatedBag,
         offeredAmount: form.offeredAmount === '' ? undefined : Number(form.offeredAmount),
         biddingMinutes: Number(form.biddingMinutes),
         pickup: { address: pickup.address, coordinates: { lat: pickup.lat, lng: pickup.lng } },
@@ -70,7 +125,7 @@ export default function PostDelivery() {
             <input
               id="title"
               value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
+              onChange={(event) => set({ title: event.target.value })}
               className="input"
               placeholder="e.g. Small parcel to Avondale"
               maxLength={120}
@@ -78,31 +133,93 @@ export default function PostDelivery() {
             />
           </div>
 
+          <div>
+            <span className="label">Category</span>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {CATEGORY_OPTIONS.map((option) => {
+                const active = form.parcelCategory === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => set({ parcelCategory: option.id })}
+                    className={`rounded-xl px-3 py-2 text-left text-sm ring-1 transition ${
+                      active ? 'bg-emerald-50 font-semibold text-emerald-800 ring-2 ring-emerald-500' : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {option.label}
+                    <span className="mt-0.5 block text-[11px] font-normal text-slate-500">{option.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="weight">
-                Weight (optional)
+                Weight (kg)
               </label>
               <input
                 id="weight"
-                value={form.weight}
-                onChange={(event) => setForm({ ...form, weight: event.target.value })}
+                type="number"
+                min="0.1"
+                max={MAX_WEIGHT_KG}
+                step="0.1"
+                value={form.weightKg}
+                onChange={(event) => set({ weightKg: event.target.value })}
                 className="input"
-                placeholder="2 kg"
+                placeholder="2"
+                required
               />
+              <p className="mt-1 text-xs text-slate-500">Bike limit: {MAX_WEIGHT_KG} kg.</p>
             </div>
-            <div>
-              <label className="label" htmlFor="dimensions">
-                Size (optional)
-              </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                ['lengthCm', 'L'],
+                ['widthCm', 'W'],
+                ['heightCm', 'H'],
+              ].map(([field, label]) => (
+                <div key={field}>
+                  <label className="label" htmlFor={field}>
+                    {label} (cm)
+                  </label>
+                  <input
+                    id={field}
+                    type="number"
+                    min="1"
+                    max="200"
+                    value={form[field]}
+                    onChange={(event) => set({ [field]: event.target.value })}
+                    className="input px-2"
+                    placeholder="—"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-5">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
               <input
-                id="dimensions"
-                value={form.dimensions}
-                onChange={(event) => setForm({ ...form, dimensions: event.target.value })}
-                className="input"
-                placeholder="30 × 20 × 15 cm"
+                type="checkbox"
+                checked={form.isFragile || form.parcelCategory === 'fragile'}
+                onChange={(event) => set({ isFragile: event.target.checked })}
+                className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                disabled={form.parcelCategory === 'fragile'}
               />
-            </div>
+              Fragile — strapped and carried upright
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.requiresInsulatedBag || form.parcelCategory === 'food'}
+                onChange={(event) => set({ requiresInsulatedBag: event.target.checked })}
+                className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                disabled={form.parcelCategory === 'food'}
+              />
+              Needs an insulated box
+            </label>
           </div>
 
           <div>
@@ -113,9 +230,9 @@ export default function PostDelivery() {
               id="description"
               rows="3"
               value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
+              onChange={(event) => set({ description: event.target.value })}
               className="input resize-none"
-              placeholder="Fragile, keep upright. Ask for Tino at reception."
+              placeholder="Keep upright. Ask for Tino at reception."
               maxLength={1000}
             />
           </div>
@@ -135,9 +252,27 @@ export default function PostDelivery() {
             onChange={setDropoff}
             placeholder="Search the dropoff address"
           />
+          {quote && (
+            <div className="rounded-xl bg-slate-50 p-4 text-sm text-slate-700">
+              <p className="font-semibold text-slate-900">
+                {km(quote.distanceKm)} · about {duration(quote.minutes)}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Suggested budget {money(quote.suggested.min)} – {money(quote.suggested.max)}
+                {quote.source === 'estimate' ? ' (estimated route)' : ''}
+              </p>
+              <button
+                type="button"
+                onClick={() => set({ offeredAmount: String(quote.suggested.recommended) })}
+                className="mt-2 text-xs font-semibold text-emerald-700 hover:underline"
+              >
+                Use {money(quote.suggested.recommended)}
+              </button>
+            </div>
+          )}
           <Notice tone="info">
-            Riders see the area and distance for free. They spend {money(0.25)} to reveal the exact
-            addresses and your phone number.
+            Riders see the area, weight and distance for free. They spend {money(0.25)} to reveal the
+            exact addresses and your phone number.
           </Notice>
         </div>
 
@@ -154,7 +289,7 @@ export default function PostDelivery() {
                 min="0"
                 step="0.01"
                 value={form.offeredAmount}
-                onChange={(event) => setForm({ ...form, offeredAmount: event.target.value })}
+                onChange={(event) => set({ offeredAmount: event.target.value })}
                 className="input"
                 placeholder="5.00"
               />
@@ -167,7 +302,7 @@ export default function PostDelivery() {
               <select
                 id="window"
                 value={form.biddingMinutes}
-                onChange={(event) => setForm({ ...form, biddingMinutes: event.target.value })}
+                onChange={(event) => set({ biddingMinutes: event.target.value })}
                 className="input"
               >
                 <option value={30}>30 minutes</option>

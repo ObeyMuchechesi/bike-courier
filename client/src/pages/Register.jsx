@@ -31,7 +31,9 @@ export default function Register() {
     email: '',
     phone: '',
     password: '',
-    vehicleType: 'bike',
+    vehicleType: 'motorcycle',
+    carrierCapacityKg: 5,
+    hasInsulatedBox: false,
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -136,20 +138,48 @@ export default function Register() {
           </div>
 
           {form.role === 'rider' && (
-            <div className="sm:col-span-2">
-              <label className="label" htmlFor="vehicle">
-                What do you ride?
+            <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
+              <div>
+                <label className="label" htmlFor="vehicle">
+                  What do you ride?
+                </label>
+                <select
+                  id="vehicle"
+                  value={form.vehicleType}
+                  onChange={(event) => setForm({ ...form, vehicleType: event.target.value })}
+                  className="input"
+                >
+                  <option value="motorcycle">Motorbike</option>
+                  <option value="scooter">Scooter</option>
+                  <option value="bicycle">Bicycle</option>
+                </select>
+              </div>
+              <div>
+                <label className="label" htmlFor="capacity">
+                  How much can you carry?
+                </label>
+                <select
+                  id="capacity"
+                  value={form.carrierCapacityKg}
+                  onChange={(event) => setForm({ ...form, carrierCapacityKg: Number(event.target.value) })}
+                  className="input"
+                >
+                  {[2, 3, 5, 7, 10].map((kg) => (
+                    <option key={kg} value={kg}>
+                      up to {kg} kg
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={form.hasInsulatedBox}
+                  onChange={(event) => setForm({ ...form, hasInsulatedBox: event.target.checked })}
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                />
+                I have an insulated delivery box for food and medicine
               </label>
-              <select
-                id="vehicle"
-                value={form.vehicleType}
-                onChange={(event) => setForm({ ...form, vehicleType: event.target.value })}
-                className="input"
-              >
-                <option value="bike">Motorbike</option>
-                <option value="scooter">Scooter</option>
-                <option value="bicycle">Bicycle</option>
-              </select>
             </div>
           )}
 

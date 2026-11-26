@@ -13,9 +13,14 @@ Set these on the Vercel project (Production and Preview):
 | `JWT_SECRET` | long random string | Rotating it signs everyone out |
 | `CLIENT_URL` | `https://bike-courier.vercel.app` | Used for CORS and PayNow return URLs |
 | `PUBLIC_URL` | same as `CLIENT_URL` | Optional; falls back to `CLIENT_URL` |
-| `BID_FEE` | `0.50` | Per bid |
+| `BID_FEE` | `0.50` | Per bid, after the free bids run out |
+| `FREE_BIDS` | `20` | Bids each rider places for free |
 | `UNLOCK_FEE` | `0.25` | Per address unlock |
 | `SIGNUP_BONUS` | `1.00` | Rider welcome credit |
+| `COMMISSION_RATE` | `0.12` | Share of the fare debited from the rider's wallet on completion |
+| `DEFAULT_RADIUS_KM` | `8` | Default job feed radius |
+| `OTP_SECRET` | long random string | Handover codes; falls back to `JWT_SECRET` |
+| `OSRM_URL` | `https://router.project-osrm.org` | Optional routing server; straight-line estimate if unset or down |
 | `PAYNOW_INTEGRATION_ID` | supplied by PayNow | Leave empty to pause top-ups |
 | `PAYNOW_INTEGRATION_KEY` | supplied by PayNow | |
 | `PAYNOW_AUTHEMAIL` | merchant email | Only for PayNow test integrations |

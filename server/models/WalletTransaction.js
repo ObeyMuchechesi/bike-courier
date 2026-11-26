@@ -7,7 +7,7 @@ const walletTransactionSchema = new mongoose.Schema(
     amount: { type: Number, required: true },
     type: {
       type: String,
-      enum: ['topup', 'bid_fee', 'unlock_fee', 'refund', 'bonus', 'adjustment'],
+      enum: ['topup', 'bid_fee', 'unlock_fee', 'refund', 'bonus', 'commission', 'adjustment'],
       required: true,
     },
     balanceAfter: Number,

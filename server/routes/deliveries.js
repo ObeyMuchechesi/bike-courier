@@ -3,13 +3,20 @@ const DeliveryRequest = require('../models/DeliveryRequest');
 const Bid = require('../models/Bid');
 const User = require('../models/User');
 const Unlock = require('../models/Unlock');
+const Media = require('../models/Media');
 const wallet = require('../services/wallet');
 const geo = require('../services/geo');
+const routing = require('../services/routing');
+const otp = require('../services/otp');
+const { CATEGORIES, suggestedFare } = require('../services/pricing');
 const { fees } = require('../config/fees');
 const { auth } = require('../middleware/auth');
-const { toAmount } = require('../services/money');
+const { toAmount, round2 } = require('../services/money');
 
 const router = express.Router();
+
+const MAX_WEIGHT_KG = DeliveryRequest.MAX_WEIGHT_KG;
+const MAX_PHOTO_BYTES = 400 * 1024;
 
 const fail = (status, code, message) => {
   const error = new Error(message);
@@ -41,7 +48,27 @@ const parseStop = (value, label) => {
   };
 };
 
-const bidView = (bid) => (bid ? { _id: bid._id, amount: bid.amount, status: bid.status } : null);
+const parseDimensions = (value) => {
+  if (!value) return undefined;
+  const dims = {};
+  const keys = [
+    ['lengthCm', 'length'],
+    ['widthCm', 'width'],
+    ['heightCm', 'height'],
+  ];
+  for (const [field, label] of keys) {
+    if (value[field] === undefined || value[field] === null || value[field] === '') continue;
+    const size = Number(value[field]);
+    if (!Number.isFinite(size) || size < 1 || size > 200) {
+      throw fail(400, 'BAD_DIMENSIONS', `Enter the ${label} in centimetres (1–200).`);
+    }
+    dims[field] = Math.round(size);
+  }
+  return Object.keys(dims).length ? dims : undefined;
+};
+
+const bidView = (bid) =>
+  bid ? { _id: bid._id, amount: bid.amount, etaMinutes: bid.etaMinutes ?? null, status: bid.status } : null;
 
 /** Riders only see exact addresses after spending an unlock. */
 const unlockedFor = async (riderId, deliveryIds) => {
@@ -52,69 +79,123 @@ const unlockedFor = async (riderId, deliveryIds) => {
   return new Set(rows.map((row) => String(row.deliveryRequest)));
 };
 
+// Suggested budget for a route, before posting.
+router.get('/quote', auth('client'), async (req, res, next) => {
+  try {
+    const from = parsePoint({ lat: req.query.pickupLat, lng: req.query.pickupLng });
+    const to = parsePoint({ lat: req.query.dropoffLat, lng: req.query.dropoffLng });
+    if (!from || !to) throw fail(400, 'BAD_COORDINATES', 'Pick both addresses before asking for a quote.');
+    const category = CATEGORIES.includes(String(req.query.category)) ? String(req.query.category) : 'small_parcel';
+    const route = await routing.route(from, to);
+    res.json({
+      category,
+      distanceKm: route.distanceKm,
+      minutes: route.minutes,
+      source: route.source,
+      suggested: suggestedFare(route.distanceKm, category),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Post a delivery (clients).
 router.post('/', auth('client'), async (req, res, next) => {
   try {
-    const { title, description, weight, dimensions, pickup, dropoff, offeredAmount, biddingMinutes } =
+    const { title, description, parcelCategory, weightKg, dimensions, isFragile, requiresInsulatedBag } =
       req.body || {};
+    const { pickup, dropoff, offeredAmount, biddingMinutes } = req.body || {};
 
     const cleanTitle = String(title || '').trim();
     if (cleanTitle.length < 3) throw fail(400, 'BAD_TITLE', 'Give the delivery a short title.');
 
+    const category = String(parcelCategory || '');
+    if (!CATEGORIES.includes(category)) {
+      throw fail(400, 'BAD_CATEGORY', 'Choose what you are sending.');
+    }
+
+    const weight = Number(weightKg);
+    if (!Number.isFinite(weight) || weight <= 0) {
+      throw fail(400, 'BAD_WEIGHT', 'Enter the parcel weight in kilograms.');
+    }
+    if (weight > MAX_WEIGHT_KG) {
+      throw fail(400, 'TOO_HEAVY', `Bikes carry up to ${MAX_WEIGHT_KG} kg. Split the load or use a van.`);
+    }
+
     const from = parseStop(pickup, 'pickup');
     const to = parseStop(dropoff, 'dropoff');
+    const dims = parseDimensions(dimensions);
+    const insulated = Boolean(requiresInsulatedBag) || category === 'food';
     const window = Math.min(
       24 * 60,
       Math.max(5, Number(biddingMinutes) || fees().biddingWindowMinutes)
     );
 
+    const route = await routing.route(from.coordinates, to.coordinates);
+
     const delivery = await DeliveryRequest.create({
       client: req.user._id,
       title: cleanTitle,
       description: String(description || '').trim().slice(0, 1000),
-      weight: String(weight || '').trim(),
-      dimensions: String(dimensions || '').trim(),
+      parcelCategory: category,
+      weightKg: round2(weight),
+      dimensions: dims,
+      isFragile: Boolean(isFragile) || category === 'fragile' || category === 'electronics',
+      requiresInsulatedBag: insulated,
       pickup: from,
       dropoff: to,
-      distanceKm: geo.haversineKm(from.coordinates, to.coordinates),
+      distanceKm: route.distanceKm,
+      estimatedMinutes: route.minutes,
+      distanceSource: route.source,
       offeredAmount: toAmount(offeredAmount) || undefined,
       status: 'bidding',
       biddingEndsAt: new Date(Date.now() + window * 60000),
     });
 
     await delivery.populate('client', 'name rating phone');
-    res.status(201).json({ delivery: delivery.toPublic({ viewer: req.user }) });
+    res.status(201).json({
+      delivery: delivery.toPublic({ viewer: req.user }),
+      suggested: suggestedFare(route.distanceKm, category),
+    });
   } catch (err) {
     next(err);
   }
 });
 
-// Job feed: bidding jobs near the rider (or all live jobs without a location).
+// Job feed: bidding jobs the rider can actually carry, near the rider.
 router.get('/nearby', auth('rider'), async (req, res, next) => {
   try {
     const point = parsePoint(req.query);
-    const radius = Math.min(100, Math.max(1, Number(req.query.radiusKm) || fees().defaultRadiusKm));
-    const live = { status: 'bidding', biddingEndsAt: { $gt: new Date() } };
+    const radius = Math.min(50, Math.max(1, Number(req.query.radiusKm) || fees().defaultRadiusKm));
+    const rider = req.user;
+    const capacity = rider.carrierCapacityKg || 5;
 
-    const query = point
+    const live = { status: 'bidding', biddingEndsAt: { $gt: new Date() } };
+    const capable = [
+      { $or: [{ weightKg: { $exists: false } }, { weightKg: { $lte: capacity } }] },
+    ];
+    if (!rider.hasInsulatedBox) {
+      capable.push({ $or: [{ requiresInsulatedBag: { $ne: true } }, { requiresInsulatedBag: { $exists: false } }] });
+    }
+
+    const near = point
       ? {
-          ...live,
           'pickup.coordinates': {
             $near: { $geometry: { type: 'Point', coordinates: point }, $maxDistance: radius * 1000 },
           },
         }
-      : live;
+      : {};
 
-    const jobs = await DeliveryRequest.find(query)
+    const jobs = await DeliveryRequest.find({ $and: [live, near, ...capable] })
       .populate('client', 'name rating phone')
       .sort(point ? undefined : { createdAt: -1 })
       .limit(60);
 
     const ids = jobs.map((job) => job._id);
     const [unlocked, myBids] = await Promise.all([
-      unlockedFor(req.user._id, ids),
-      Bid.find({ rider: req.user._id, deliveryRequest: { $in: ids } }).select(
-        'deliveryRequest amount status'
+      unlockedFor(rider._id, ids),
+      Bid.find({ rider: rider._id, deliveryRequest: { $in: ids } }).select(
+        'deliveryRequest amount etaMinutes status'
       ),
     ]);
     const bidByJob = new Map(myBids.map((bid) => [String(bid.deliveryRequest), bid]));
@@ -122,8 +203,9 @@ router.get('/nearby', auth('rider'), async (req, res, next) => {
     res.json({
       radiusKm: radius,
       located: Boolean(point),
+      capability: { capacityKg: capacity, hasInsulatedBox: Boolean(rider.hasInsulatedBox) },
       deliveries: jobs.map((job) => ({
-        ...job.toPublic({ unlocked: unlocked.has(String(job._id)), viewer: req.user }),
+        ...job.toPublic({ unlocked: unlocked.has(String(job._id)), viewer: rider }),
         distanceFromRiderKm: point ? geo.haversineKm(point, job.pickup.coordinates) : null,
         myBid: bidView(bidByJob.get(String(job._id))),
       })),
@@ -162,7 +244,7 @@ router.get('/', auth(), async (req, res, next) => {
     const [unlocked, myBids] = await Promise.all([
       unlockedFor(user.role === 'rider' ? user._id : null, ids),
       Bid.find({ rider: user._id, deliveryRequest: { $in: ids } }).select(
-        'deliveryRequest amount status'
+        'deliveryRequest amount etaMinutes status'
       ),
     ]);
     const bidByJob = new Map(myBids.map((bid) => [String(bid.deliveryRequest), bid]));
@@ -184,13 +266,13 @@ router.get('/:id', auth(), async (req, res, next) => {
   try {
     const job = await DeliveryRequest.findById(req.params.id)
       .populate('client', 'name rating phone')
-      .populate('assignedRider', 'name phone vehicleType rating');
+      .populate('assignedRider', 'name phone vehicleType rating totalDeliveries');
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
 
     const user = req.user;
     const isOwner = String(job.client?._id) === String(user._id);
     const isRider = user.role === 'rider';
-    const isAssigned = job.assignedRider && String(job.assignedRider) === String(user._id);
+    const isAssigned = job.assignedRider && String(job.assignedRider?._id || job.assignedRider) === String(user._id);
     if (!isOwner && user.role !== 'admin' && !isRider) {
       throw fail(403, 'FORBIDDEN', 'You cannot view this delivery.');
     }
@@ -285,13 +367,20 @@ router.post('/:id/unlock', auth('rider'), async (req, res, next) => {
   }
 });
 
-// Place a bid. The rider pays the bid fee first; a failed bid is refunded.
+// Place a bid. New riders get their first bids free; after that the fee is debited first.
 router.post('/:id/bids', auth('rider'), async (req, res, next) => {
   try {
     const job = await DeliveryRequest.findById(req.params.id);
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
     if (job.status !== 'bidding' || job.biddingEndsAt <= new Date()) {
       throw fail(409, 'BIDDING_CLOSED', 'Bidding has closed on this delivery.');
+    }
+
+    if (job.weightKg > (req.user.carrierCapacityKg || 5)) {
+      throw fail(400, 'TOO_HEAVY', 'That parcel is heavier than your carrier capacity.');
+    }
+    if (job.requiresInsulatedBag && !req.user.hasInsulatedBox) {
+      throw fail(400, 'NEEDS_INSULATED_BOX', 'This parcel needs an insulated delivery box.');
     }
 
     const amount = toAmount(req.body.amount);
@@ -303,8 +392,13 @@ router.post('/:id/bids', auth('rider'), async (req, res, next) => {
       throw fail(409, 'ALREADY_BID', 'You already bid on this delivery.');
     }
 
+    const eta = Number(req.body.etaMinutes);
+    const etaMinutes = Number.isFinite(eta) && eta >= 1 && eta <= 600 ? Math.round(eta) : undefined;
+
     const fee = fees().bid;
-    if (fee > 0) {
+    const freeBidsUsed = req.user.totalBids || 0;
+    const free = fee > 0 && freeBidsUsed < fees().freeBids;
+    if (!free && fee > 0) {
       await wallet.debit(req.user._id, fee, 'bid_fee', {
         reference: String(job._id),
         description: `Bid fee for "${job.title}"`,
@@ -317,10 +411,11 @@ router.post('/:id/bids', auth('rider'), async (req, res, next) => {
         deliveryRequest: job._id,
         rider: req.user._id,
         amount,
+        etaMinutes,
         message: String(req.body.message || '').trim().slice(0, 400),
       });
     } catch (err) {
-      if (fee > 0) {
+      if (!free && fee > 0) {
         await wallet.credit(req.user._id, fee, 'refund', {
           reference: String(job._id),
           description: 'Bid could not be saved',
@@ -333,12 +428,13 @@ router.post('/:id/bids', auth('rider'), async (req, res, next) => {
     job.bidCount = (job.bidCount || 0) + 1;
     await job.save();
     await User.updateOne({ _id: req.user._id }, { $inc: { totalBids: 1 } });
-    await bid.populate('rider', 'name rating totalDeliveries vehicleType phone');
+    await bid.populate('rider', 'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone');
 
     const balance = await wallet.balanceOf(req.user._id);
     res.status(201).json({
       bid: bid.toPublic(),
       wallet: { balance },
+      charging: { free, fee: free ? 0 : fee, freeBidsUsed: freeBidsUsed + 1, freeBids: fees().freeBids },
       delivery: { _id: job._id, bidCount: job.bidCount },
     });
   } catch (err) {
@@ -379,7 +475,7 @@ router.get('/:id/bids', auth('client', 'admin'), async (req, res, next) => {
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
 
     const bids = await Bid.find({ deliveryRequest: job._id })
-      .populate('rider', 'name rating totalDeliveries vehicleType phone')
+      .populate('rider', 'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone')
       .sort({ amount: 1 });
 
     res.json({ bids: bids.map((bid) => bid.toPublic()), delivery: job.toPublic({ viewer: req.user }) });
@@ -399,12 +495,20 @@ router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) =>
       _id: req.params.bidId,
       deliveryRequest: job._id,
       status: 'pending',
-    }).populate('rider', 'name rating totalDeliveries vehicleType phone');
+    }).populate('rider', 'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone');
     if (!bid) throw fail(404, 'NOT_FOUND', 'That bid is no longer available.');
 
     const awarded = await DeliveryRequest.findOneAndUpdate(
       { _id: job._id, status: 'bidding', assignedRider: null },
-      { $set: { status: 'assigned', assignedRider: bid.rider._id, acceptedBid: bid._id } },
+      {
+        $set: {
+          status: 'assigned',
+          assignedRider: bid.rider._id,
+          acceptedBid: bid._id,
+          finalAmount: bid.amount,
+          otpIssuedAt: new Date(),
+        },
+      },
       { new: true }
     );
     if (!awarded) throw fail(409, 'LOCKED', 'Another bid was accepted first.');
@@ -416,7 +520,7 @@ router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) =>
     );
 
     await awarded.populate('client', 'name rating phone');
-    await awarded.populate('assignedRider', 'name phone vehicleType rating');
+    await awarded.populate('assignedRider', 'name phone vehicleType rating totalDeliveries');
     res.json({
       delivery: awarded.toPublic({ viewer: req.user }),
       bid: { ...bid.toPublic(), status: 'accepted' },
@@ -426,33 +530,178 @@ router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) =>
   }
 });
 
-// Rider advances the delivery: assigned -> in_transit -> delivered.
+// Rider advances the delivery: assigned -> picked_up -> in_transit -> delivered (OTP).
 router.post('/:id/status', auth('rider'), async (req, res, next) => {
   try {
     const next_ = String(req.body.status || '');
-    if (!['in_transit', 'delivered'].includes(next_)) {
-      throw fail(400, 'BAD_STATUS', 'Riders can mark a delivery in transit or delivered.');
+    if (!['picked_up', 'in_transit', 'delivered'].includes(next_)) {
+      throw fail(400, 'BAD_STATUS', 'Riders can mark a parcel picked up, in transit or delivered.');
     }
 
     const job = await DeliveryRequest.findOne({ _id: req.params.id, assignedRider: req.user._id });
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery is not assigned to you.');
 
-    if (next_ === 'in_transit' && job.status !== 'assigned') {
+    if (next_ === 'picked_up' && job.status !== 'assigned') {
+      throw fail(409, 'BAD_TRANSITION', 'This delivery is not ready for pickup.');
+    }
+    if (next_ === 'in_transit' && !['assigned', 'picked_up'].includes(job.status)) {
       throw fail(409, 'BAD_TRANSITION', 'This delivery is not ready to start.');
     }
-    if (next_ === 'delivered' && !['in_transit', 'assigned'].includes(job.status)) {
+    if (next_ === 'delivered' && !['assigned', 'picked_up', 'in_transit'].includes(job.status)) {
       throw fail(409, 'BAD_TRANSITION', 'This delivery cannot be completed from its current state.');
     }
 
+    if (next_ === 'delivered' && job.otpIssuedAt) {
+      if (!otp.verify(job._id, req.body.otp)) {
+        job.otpAttempts = (job.otpAttempts || 0) + 1;
+        await job.save();
+        throw fail(400, 'BAD_OTP', 'Enter the 4-digit handover code from the client.');
+      }
+      job.otpConfirmedAt = new Date();
+    }
+
     job.status = next_;
+
+    let commission = 0;
     if (next_ === 'delivered') {
       job.deliveredAt = new Date();
+      const fare = round2(job.finalAmount || job.offeredAmount || 0);
+      commission = round2(fare * fees().commissionRate);
+      if (commission > 0) {
+        await wallet.charge(req.user._id, commission, 'commission', {
+          reference: String(job._id),
+          description: `${Math.round(fees().commissionRate * 100)}% commission on "${job.title}"`,
+        });
+      }
+      job.commissionCharged = commission;
       await User.updateOne({ _id: req.user._id }, { $inc: { totalDeliveries: 1 } });
     }
     await job.save();
     await job.populate('client', 'name rating phone');
 
-    res.json({ delivery: job.toPublic({ unlocked: true, viewer: req.user }) });
+    const balance = await wallet.balanceOf(req.user._id);
+    res.json({
+      delivery: job.toPublic({ unlocked: true, viewer: req.user }),
+      wallet: { balance },
+      charging: { commission },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Live tracking: the assigned rider pings while on the job.
+router.post('/:id/location', auth('rider'), async (req, res, next) => {
+  try {
+    const point = parsePoint(req.body);
+    if (!point) throw fail(400, 'BAD_COORDINATES', 'That location could not be read.');
+
+    const job = await DeliveryRequest.findOne({ _id: req.params.id, assignedRider: req.user._id });
+    if (!job) throw fail(404, 'NOT_FOUND', 'That delivery is not assigned to you.');
+    if (!['assigned', 'picked_up', 'in_transit'].includes(job.status)) {
+      throw fail(409, 'CLOSED', 'Tracking has ended for this delivery.');
+    }
+
+    const at = new Date();
+    job.lastRiderLocation = { coordinates: point, at };
+    await job.save();
+    await User.updateOne(
+      { _id: req.user._id },
+      {
+        $set: {
+          location: { type: 'Point', coordinates: point, updatedAt: at },
+          lastLocationUpdate: at,
+        },
+      }
+    );
+
+    res.json({ tracking: { lat: point[1], lng: point[0], at } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Proof photos at pickup and drop-off.
+router.post('/:id/photos', auth(), async (req, res, next) => {
+  try {
+    const kind = String(req.body.kind || '');
+    if (!['pickup', 'dropoff'].includes(kind)) {
+      throw fail(400, 'BAD_KIND', 'Photo must be a pickup or dropoff proof.');
+    }
+
+    const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+      String(req.body.dataUrl || '')
+    );
+    if (!match) throw fail(400, 'BAD_PHOTO', 'Capture the photo again in JPEG, PNG or WebP.');
+    const bytes = Math.floor((match[2].length * 3) / 4);
+    if (bytes > MAX_PHOTO_BYTES) {
+      throw fail(413, 'PHOTO_TOO_LARGE', 'That photo is too large — retake it at a lower quality.');
+    }
+
+    const job = await DeliveryRequest.findById(req.params.id);
+    if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+
+    const isOwner = String(job.client) === String(req.user._id);
+    const isAssigned = String(job.assignedRider || '') === String(req.user._id);
+    if (!isOwner && !isAssigned && req.user.role !== 'admin') {
+      throw fail(403, 'FORBIDDEN', 'Only the client or assigned rider can add proof photos.');
+    }
+    if (['cancelled'].includes(job.status)) throw fail(409, 'CLOSED', 'This delivery was cancelled.');
+
+    const media = await Media.create({
+      owner: req.user._id,
+      delivery: job._id,
+      kind,
+      mime: match[1],
+      bytes,
+      data: match[2],
+    });
+
+    job[kind === 'pickup' ? 'pickupPhoto' : 'dropoffPhoto'] = media._id;
+    await job.save();
+    await job.populate('client', 'name rating phone');
+    await job.populate('assignedRider', 'name phone vehicleType rating totalDeliveries');
+
+    res.status(201).json({
+      photo: { _id: media._id, kind, bytes },
+      delivery: job.toPublic({ unlocked: true, viewer: req.user }),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Client rates the rider once the delivery is done.
+router.post('/:id/rate', auth('client'), async (req, res, next) => {
+  try {
+    const score = Number(req.body.score);
+    if (!Number.isInteger(score) || score < 1 || score > 5) {
+      throw fail(400, 'BAD_SCORE', 'Pick a rating from 1 to 5 stars.');
+    }
+
+    const job = await DeliveryRequest.findOne({ _id: req.params.id, client: req.user._id });
+    if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+    if (job.status !== 'delivered') throw fail(409, 'NOT_DELIVERED', 'You can rate once the delivery is complete.');
+    if (job.rating?.score) throw fail(409, 'ALREADY_RATED', 'You already rated this delivery.');
+
+    job.rating = {
+      score,
+      comment: String(req.body.comment || '').trim().slice(0, 300),
+      ratedAt: new Date(),
+    };
+    await job.save();
+
+    if (job.assignedRider) {
+      const rider = await User.findById(job.assignedRider).select('rating ratingCount');
+      if (rider) {
+        const count = (rider.ratingCount || 0) + 1;
+        rider.rating = Math.round((((rider.rating ?? 5) * (rider.ratingCount || 0)) + score) / count * 100) / 100;
+        rider.ratingCount = count;
+        await rider.save();
+      }
+    }
+
+    res.json({ delivery: job.toPublic({ viewer: req.user }) });
   } catch (err) {
     next(err);
   }

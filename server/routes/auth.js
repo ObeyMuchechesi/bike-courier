@@ -9,7 +9,13 @@ const { validEmail, normalizePhone } = require('../services/money');
 
 const router = express.Router();
 
-const VEHICLES = ['bike', 'scooter', 'bicycle'];
+const VEHICLES = ['bicycle', 'scooter', 'motorcycle'];
+
+const cleanCapacity = (value) => {
+  const kg = Number(value);
+  if (!Number.isFinite(kg)) return undefined;
+  return Math.min(10, Math.max(1, Math.round(kg * 10) / 10));
+};
 
 const sessionPayload = async (user) => {
   const account = await wallet.ensureWallet(user._id);
@@ -31,7 +37,8 @@ const badRequest = (message, code = 'VALIDATION') => {
 
 router.post('/register', async (req, res, next) => {
   try {
-    const { name, email, password, role, phone, vehicleType } = req.body || {};
+    const { name, email, password, role, phone, vehicleType, carrierCapacityKg, hasInsulatedBox } =
+      req.body || {};
     const cleanName = String(name || '').trim();
     const cleanEmail = String(email || '').toLowerCase().trim();
     const requestedRole = String(role || '').toLowerCase();
@@ -60,7 +67,9 @@ router.post('/register', async (req, res, next) => {
       password: await bcrypt.hash(String(password), 10),
       role: requestedRole,
       phone: normalizePhone(phone) || undefined,
-      vehicleType: requestedRole === 'rider' ? (VEHICLES.includes(vehicleType) ? vehicleType : 'bike') : undefined,
+      vehicleType: requestedRole === 'rider' ? (VEHICLES.includes(vehicleType) ? vehicleType : 'motorcycle') : undefined,
+      carrierCapacityKg: requestedRole === 'rider' ? cleanCapacity(carrierCapacityKg) ?? 5 : undefined,
+      hasInsulatedBox: requestedRole === 'rider' ? Boolean(hasInsulatedBox) : undefined,
       isAvailable: false,
     });
 
@@ -119,7 +128,8 @@ router.get('/me', auth(), async (req, res, next) => {
 
 router.patch('/me', auth(), async (req, res, next) => {
   try {
-    const { name, phone, vehicleType, isAvailable, location } = req.body || {};
+    const { name, phone, vehicleType, carrierCapacityKg, hasInsulatedBox, hasPhoneMount, isAvailable, location } =
+      req.body || {};
     const user = req.user;
 
     if (name !== undefined) {
@@ -129,9 +139,16 @@ router.patch('/me', auth(), async (req, res, next) => {
     }
     if (phone !== undefined) user.phone = normalizePhone(phone);
     if (vehicleType !== undefined && user.role === 'rider') {
-      if (!VEHICLES.includes(vehicleType)) throw badRequest('Choose bike, scooter or bicycle.');
+      if (!VEHICLES.includes(vehicleType)) throw badRequest('Choose a bicycle, scooter or motorcycle.');
       user.vehicleType = vehicleType;
     }
+    if (carrierCapacityKg !== undefined && user.role === 'rider') {
+      const capacity = cleanCapacity(carrierCapacityKg);
+      if (!capacity) throw badRequest('Carrier capacity must be between 1 and 10 kg.');
+      user.carrierCapacityKg = capacity;
+    }
+    if (hasInsulatedBox !== undefined && user.role === 'rider') user.hasInsulatedBox = Boolean(hasInsulatedBox);
+    if (hasPhoneMount !== undefined && user.role === 'rider') user.hasPhoneMount = Boolean(hasPhoneMount);
     if (isAvailable !== undefined && user.role === 'rider') user.isAvailable = Boolean(isAvailable);
     if (location && location.lat !== undefined && location.lng !== undefined) {
       const lat = Number(location.lat);

@@ -12,7 +12,9 @@
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
     "start": "npm --prefix server start",
-    "bootstrap:admin": "npm --prefix server run bootstrap:admin"
+    "bootstrap:admin": "npm --prefix server run bootstrap:admin",
+    "migrate:bike-fields": "node server/scripts/migrate-bike-fields.js",
+    "test:api": "node scripts/api-test.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

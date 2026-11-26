@@ -136,7 +136,7 @@ export default function Layout() {
       <footer className="mt-12 border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <p>© {new Date().getFullYear()} BikeCourier. Deliveries, decided by bids.</p>
-          <p>Riders pay per unlock and per bid · Clients post free.</p>
+          <p>Bikes only, 10 kg max · Riders pay for unlocks, first bids are free · Clients post free.</p>
         </div>
       </footer>
     </div>

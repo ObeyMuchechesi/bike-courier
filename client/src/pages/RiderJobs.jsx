@@ -5,14 +5,14 @@ import BidModal from '../components/BidModal';
 import DeliveryCard from '../components/DeliveryCard';
 import { EmptyState, Loader, Notice, PageHeader } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
-import { money } from '../lib/format';
+import { money, VEHICLES } from '../lib/format';
 
-const RADIUS_OPTIONS = [5, 10, 15, 25, 50];
+const RADIUS_OPTIONS = [3, 5, 8, 12, 20];
 
 export default function RiderJobs() {
   const { user, wallet, fees, updateProfile } = useAuth();
   const [jobs, setJobs] = useState([]);
-  const [radius, setRadius] = useState(fees?.defaultRadiusKm || 15);
+  const [radius, setRadius] = useState(fees?.defaultRadiusKm || 8);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [bidJob, setBidJob] = useState(null);
@@ -129,6 +129,18 @@ export default function RiderJobs() {
         </label>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+        <span className="pill bg-slate-100 text-slate-700">
+          {VEHICLES[user.vehicleType] || 'Motorbike'} · up to {user.carrierCapacityKg ?? 5} kg
+        </span>
+        {user.hasInsulatedBox ? (
+          <span className="pill bg-emerald-50 text-emerald-700">Insulated box</span>
+        ) : (
+          <span className="pill bg-amber-50 text-amber-700">No insulated box — food jobs are hidden</span>
+        )}
+        <span className="text-slate-500">Change this in your dashboard.</span>
+      </div>
+
       {notice && <Notice tone="info">{notice}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       {!user.location && (
@@ -170,7 +182,10 @@ export default function RiderJobs() {
       />
 
       <p className="text-center text-xs text-slate-500">
-        Bid fee {money(fees?.bid ?? 0.5)} · Unlock fee {money(fees?.unlock ?? 0.25)} · Deducted from your wallet
+        {(user.totalBids || 0) < (fees?.freeBids ?? 20)
+          ? `Free onboarding bids left: ${Math.max(0, (fees?.freeBids ?? 20) - (user.totalBids || 0))} · then ${money(fees?.bid ?? 0.5)} per bid`
+          : `Bid fee ${money(fees?.bid ?? 0.5)}`}{' '}
+        · Address unlock {money(fees?.unlock ?? 0.25)} · {Math.round((fees?.commissionRate ?? 0.12) * 100)}% commission on completion
       </p>
     </div>
   );

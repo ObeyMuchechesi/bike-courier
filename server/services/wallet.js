@@ -96,7 +96,43 @@ const balanceOf = async (userId) => {
   return wallet.balance;
 };
 
+/**
+ * Platform charges that may take the balance below zero (e.g. the commission on
+ * a completed delivery). Ordinary purchases must use debit(), which refuses.
+ */
+const charge = async (userId, amount, type, { reference, description, provider = 'system' } = {}) => {
+  const value = round2(amount);
+  if (!(value > 0)) return ensureWallet(userId);
+
+  const wallet = await Wallet.findOneAndUpdate(
+    { user: userId },
+    [
+      {
+        $set: {
+          balance: { $round: [{ $subtract: [{ $ifNull: ['$balance', 0] }, value] }, 2] },
+          currency: { $ifNull: ['$currency', currencyOf()] },
+          updatedAt: '$$NOW',
+        },
+      },
+    ],
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+
+  await WalletTransaction.create({
+    wallet: wallet._id,
+    user: userId,
+    amount: -value,
+    type,
+    balanceAfter: wallet.balance,
+    reference,
+    description,
+    provider,
+  });
+
+  return wallet;
+};
+
 const history = async (userId, limit = 100) =>
   WalletTransaction.find({ user: userId }).sort({ createdAt: -1 }).limit(limit);
 
-module.exports = { ensureWallet, debit, credit, balanceOf, history, httpError };
+module.exports = { ensureWallet, debit, charge, credit, balanceOf, history, httpError };

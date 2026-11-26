@@ -13,6 +13,7 @@ const TX_LABELS = {
   unlock_fee: 'Address unlock',
   refund: 'Refund',
   bonus: 'Welcome credit',
+  commission: 'Platform commission',
   adjustment: 'Admin adjustment',
 };
 

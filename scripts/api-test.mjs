@@ -1,0 +1,294 @@
+/**
+ * End-to-end API check against a running server.
+ *   node scripts/api-test.mjs            (defaults to http://127.0.0.1:5055/api)
+ *   API=https://bike-courier.vercel.app/api node scripts/api-test.mjs
+ */
+const API = process.env.API || 'http://127.0.0.1:5055/api';
+
+let passed = 0;
+let failed = 0;
+
+const check = (name, condition, extra) => {
+  if (condition) {
+    passed += 1;
+    console.log(`ok    ${name}`);
+  } else {
+    failed += 1;
+    console.log(`FAIL  ${name}`, extra === undefined ? '' : JSON.stringify(extra).slice(0, 300));
+  }
+};
+
+const req = async (path, { method = 'GET', token, body, raw = false } = {}) => {
+  const response = await fetch(API + path, {
+    method,
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (raw) return { status: response.status, type: response.headers.get('content-type'), buffer: Buffer.from(await response.arrayBuffer()) };
+  const data = await response.json().catch(() => null);
+  return { status: response.status, data };
+};
+
+const stamp = Date.now();
+const photo =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+const stop = (address, lat, lng) => ({ address, coordinates: { lat, lng } });
+
+const run = async () => {
+  const health = await req('/health');
+  check('health reports db connected', health.data?.db === 'connected', health.data);
+
+  const meta = await req('/meta');
+  check('meta advertises bike parcel categories', Array.isArray(meta.data?.parcelCategories) && meta.data.parcelCategories.includes('food'));
+  check('meta caps weight at 10 kg', meta.data?.maxWeightKg === 10, meta.data?.maxWeightKg);
+  check('meta exposes commission rate', meta.data?.fees?.commissionRate === 0.12, meta.data?.fees);
+
+  const client = await req('/auth/register', {
+    method: 'POST',
+    body: { name: 'Test Client', email: `client${stamp}@test.zw`, password: 'Passw0rd!', role: 'client' },
+  });
+  check('client registers', client.status === 201, client.data);
+
+  const rider = await req('/auth/register', {
+    method: 'POST',
+    body: {
+      name: 'Test Rider',
+      email: `rider${stamp}@test.zw`,
+      password: 'Passw0rd!',
+      role: 'rider',
+      phone: '0771234567',
+      vehicleType: 'motorcycle',
+      carrierCapacityKg: 10,
+      hasInsulatedBox: true,
+    },
+  });
+  check('rider registers with capability', rider.status === 201, rider.data);
+  check('rider gets welcome credit', rider.data?.wallet?.balance === 1, rider.data?.wallet);
+  check('rider capability returned', rider.data?.user?.carrierCapacityKg === 10 && rider.data?.user?.vehicleType === 'motorcycle');
+
+  const lightRider = await req('/auth/register', {
+    method: 'POST',
+    body: {
+      name: 'Light Rider',
+      email: `light${stamp}@test.zw`,
+      password: 'Passw0rd!',
+      role: 'rider',
+      phone: '0779876543',
+      vehicleType: 'bicycle',
+      carrierCapacityKg: 2,
+    },
+  });
+  check('light rider registers without insulated box', lightRider.status === 201, lightRider.data);
+
+  const quote = await req(
+    `/deliveries/quote?pickupLat=-17.8315&pickupLng=31.0526&dropoffLat=-17.8009&dropoffLng=31.0389&category=food`,
+    { token: client.data.token }
+  );
+  check('quote returns distance and suggested range', quote.data?.distanceKm > 0 && quote.data?.suggested?.min > 0, quote.data);
+
+  const heavyWeight = await req('/deliveries', {
+    method: 'POST',
+    token: client.data.token,
+    body: { title: 'Too heavy', parcelCategory: 'small_parcel', weightKg: 12, pickup: stop('Eastgate Mall, Harare, Zimbabwe', -17.8315, 31.0526), dropoff: stop('Avondale Shops, Harare, Zimbabwe', -17.8009, 31.0389) },
+  });
+  check('over-10 kg parcel rejected', heavyWeight.status === 400 && heavyWeight.data?.error === 'TOO_HEAVY', heavyWeight.data);
+
+  const noCategory = await req('/deliveries', {
+    method: 'POST',
+    token: client.data.token,
+    body: { title: 'No category', weightKg: 2, pickup: stop('Eastgate Mall, Harare, Zimbabwe', -17.8315, 31.0526), dropoff: stop('Avondale Shops, Harare, Zimbabwe', -17.8009, 31.0389) },
+  });
+  check('category is required', noCategory.status === 400 && noCategory.data?.error === 'BAD_CATEGORY', noCategory.data);
+
+  const created = await req('/deliveries', {
+    method: 'POST',
+    token: client.data.token,
+    body: {
+      title: 'Hot lunch run',
+      parcelCategory: 'food',
+      weightKg: 3,
+      dimensions: { lengthCm: 30, widthCm: 25, heightCm: 20 },
+      offeredAmount: 4,
+      pickup: stop('Eastgate Mall, Robert Mugabe Road, Harare, Zimbabwe', -17.8315, 31.0526),
+      dropoff: stop('Avondale Shops, King George Road, Harare, Zimbabwe', -17.8009, 31.0389),
+    },
+  });
+  const job = created.data?.delivery;
+  check('delivery posted', created.status === 201, created.data);
+  check('food forces an insulated box', job?.requiresInsulatedBag === true, job);
+  check('route distance and ETA stored', job?.distanceKm > 0 && job?.estimatedMinutes > 0, job);
+  check('owner sees the full pickup address', job?.pickup?.address?.includes('Eastgate'), job?.pickup);
+
+  const feed = await req('/deliveries/nearby?lat=-17.83&lng=31.05&radiusKm=8', { token: rider.data.token });
+  const inFeed = feed.data?.deliveries?.find((row) => row._id === job._id);
+  check('insulated rider sees the food job', Boolean(inFeed), feed.data?.deliveries?.length);
+  check('addresses masked in the feed', Boolean(inFeed?.pickup?.area) && !inFeed?.pickup?.address, inFeed?.pickup);
+  check('feed computes rider distance', inFeed?.distanceFromRiderKm >= 0, inFeed?.distanceFromRiderKm);
+
+  const lightFeed = await req('/deliveries/nearby?lat=-17.83&lng=31.05&radiusKm=8', { token: lightRider.data.token });
+  check(
+    'light rider without insulated box does not see the food job',
+    !lightFeed.data?.deliveries?.some((row) => row._id === job._id)
+  );
+
+  const lightBid = await req(`/deliveries/${job._id}/bids`, {
+    method: 'POST',
+    token: lightRider.data.token,
+    body: { amount: 4 },
+  });
+  check('server blocks bids the bike cannot carry', lightBid.status === 400 && lightBid.data?.error === 'TOO_HEAVY', lightBid.data);
+
+  const unlock = await req(`/deliveries/${job._id}/unlock`, { method: 'POST', token: rider.data.token });
+  check('unlock reveals the address', unlock.data?.delivery?.unlocked === true && unlock.data?.delivery?.pickup?.address?.includes('Eastgate'), unlock.data?.delivery?.pickup);
+  check('unlock fee debited', unlock.data?.wallet?.balance === 0.75, unlock.data?.wallet);
+
+  const unlockAgain = await req(`/deliveries/${job._id}/unlock`, { method: 'POST', token: rider.data.token });
+  check('second unlock is free', unlockAgain.data?.wallet?.balance === 0.75, unlockAgain.data?.wallet);
+
+  const bid = await req(`/deliveries/${job._id}/bids`, {
+    method: 'POST',
+    token: rider.data.token,
+    body: { amount: 4, etaMinutes: 25, message: 'Can collect now' },
+  });
+  check('bid placed', bid.status === 201, bid.data);
+  check('first bid is free', bid.data?.charging?.free === true, bid.data?.charging);
+  check('free bid did not charge the wallet', bid.data?.wallet?.balance === 0.75, bid.data?.wallet);
+
+  const duplicate = await req(`/deliveries/${job._id}/bids`, { method: 'POST', token: rider.data.token, body: { amount: 3.5 } });
+  check('duplicate bid rejected', duplicate.status === 409, duplicate.data);
+
+  const clientBids = await req(`/deliveries/${job._id}/bids`, { token: client.data.token });
+  check('client sees the bid with ETA', clientBids.data?.bids?.[0]?.etaMinutes === 25, clientBids.data?.bids?.[0]);
+  check('bid carries rider capability', clientBids.data?.bids?.[0]?.rider?.carrierCapacityKg === 10, clientBids.data?.bids?.[0]?.rider);
+
+  const accepted = await req(`/deliveries/${job._id}/bids/${bid.data.bid._id}/accept`, {
+    method: 'POST',
+    token: client.data.token,
+  });
+  check('bid accepted', accepted.data?.delivery?.status === 'assigned', accepted.data?.delivery?.status);
+  check('agreed fare recorded', accepted.data?.delivery?.finalAmount === 4, accepted.data?.delivery?.finalAmount);
+  check('client receives a 4-digit handover code', /^\d{4}$/.test(accepted.data?.delivery?.otp || ''), accepted.data?.delivery?.otp);
+
+  const picked = await req(`/deliveries/${job._id}/status`, {
+    method: 'POST',
+    token: rider.data.token,
+    body: { status: 'picked_up' },
+  });
+  check('rider marks the parcel picked up', picked.data?.delivery?.status === 'picked_up', picked.data?.delivery?.status);
+
+  const photoUp = await req(`/deliveries/${job._id}/photos`, {
+    method: 'POST',
+    token: rider.data.token,
+    body: { kind: 'pickup', dataUrl: photo },
+  });
+  check('pickup photo stored', photoUp.status === 201 && Boolean(photoUp.data?.photo?._id), photoUp.data);
+  check('delivery exposes the photo id', Boolean(photoUp.data?.delivery?.pickupPhoto));
+
+  const photoDown = await req(`/media/${photoUp.data.photo._id}`, { token: client.data.token, raw: true });
+  check('client can fetch the proof photo', photoDown.status === 200 && photoDown.type?.startsWith('image/'), photoDown.type);
+
+  const transit = await req(`/deliveries/${job._id}/status`, {
+    method: 'POST',
+    token: rider.data.token,
+    body: { status: 'in_transit' },
+  });
+  check('rider starts the ride', transit.data?.delivery?.status === 'in_transit', transit.data?.delivery?.status);
+
+  const location = await req(`/deliveries/${job._id}/location`, {
+    method: 'POST',
+    token: rider.data.token,
+    body: { lat: -17.82, lng: 31.045 },
+  });
+  check('rider location ping accepted', location.status === 200, location.data);
+
+  const tracked = await req(`/deliveries/${job._id}`, { token: client.data.token });
+  check('client sees live tracking', tracked.data?.delivery?.tracking?.lat === -17.82, tracked.data?.delivery?.tracking);
+
+  const noOtp = await req(`/deliveries/${job._id}/status`, {
+    method: 'POST',
+    token: rider.data.token,
+    body: { status: 'delivered' },
+  });
+  check('completion without the handover code is refused', noOtp.status === 400 && noOtp.data?.error === 'BAD_OTP', noOtp.data);
+
+  const done = await req(`/deliveries/${job._id}/status`, {
+    method: 'POST',
+    token: rider.data.token,
+    body: { status: 'delivered', otp: accepted.data.delivery.otp },
+  });
+  check('delivery completes with the handover code', done.data?.delivery?.status === 'delivered', done.data?.delivery?.status);
+  check('12% commission charged to the rider', done.data?.charging?.commission === 0.48, done.data?.charging);
+  check('wallet reflects the commission', done.data?.wallet?.balance === 0.27, done.data?.wallet);
+
+  const rate = await req(`/deliveries/${job._id}/rate`, {
+    method: 'POST',
+    token: client.data.token,
+    body: { score: 4, comment: 'Quick and careful' },
+  });
+  check('client rates the rider', rate.data?.delivery?.rating?.score === 4, rate.data?.delivery?.rating);
+
+  const rateAgain = await req(`/deliveries/${job._id}/rate`, {
+    method: 'POST',
+    token: client.data.token,
+    body: { score: 5 },
+  });
+  check('double rating rejected', rateAgain.status === 409, rateAgain.data);
+
+  const me = await req('/auth/me', { token: rider.data.token });
+  check('rider rating count updated', me.data?.user?.ratingCount === 1, me.data?.user?.ratingCount);
+
+  const wallet = await req('/wallet', { token: rider.data.token });
+  const types = (wallet.data?.transactions || []).map((tx) => tx.type);
+  check('ledger has no bid fee for the free bid', !types.includes('bid_fee'), types);
+  check('ledger records the commission', types.includes('commission'), types);
+  check('ledger has the unlock fee', types.includes('unlock_fee'), types);
+
+  // Atomic overdraft guard: 4 unlocks drain a $1 wallet, the 5th must fail with 402.
+  const cheapJobs = [];
+  for (let index = 0; index < 4; index += 1) {
+    const posted = await req('/deliveries', {
+      method: 'POST',
+      token: client.data.token,
+      body: {
+        title: `Light run ${index + 1}`,
+        parcelCategory: 'document',
+        weightKg: 2,
+        pickup: stop(`Harare CBD pickup ${index + 1}, Harare, Zimbabwe`, -17.83, 31.05),
+        dropoff: stop(`Belgravia drop ${index + 1}, Harare, Zimbabwe`, -17.81, 31.04),
+      },
+    });
+    cheapJobs.push(posted.data.delivery._id);
+  }
+
+  let lastUnlock;
+  for (const jobId of cheapJobs) {
+    lastUnlock = await req(`/deliveries/${jobId}/unlock`, { method: 'POST', token: lightRider.data.token });
+  }
+  check('draining unlocks succeed until the wallet is empty', lastUnlock?.data?.wallet?.balance === 0, lastUnlock?.data?.wallet);
+
+  const fifth = await req('/deliveries', {
+    method: 'POST',
+    token: client.data.token,
+    body: {
+      title: 'Fifth run',
+      parcelCategory: 'document',
+      weightKg: 2,
+      pickup: stop('Harare CBD pickup 5, Harare, Zimbabwe', -17.83, 31.05),
+      dropoff: stop('Belgravia drop 5, Harare, Zimbabwe', -17.81, 31.04),
+    },
+  });
+  const overdraft = await req(`/deliveries/${fifth.data.delivery._id}/unlock`, { method: 'POST', token: lightRider.data.token });
+  check('empty wallet blocks further spending', overdraft.status === 402 && overdraft.data?.error === 'INSUFFICIENT_BALANCE', overdraft.data);
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  if (failed) process.exitCode = 1;
+};
+
+run().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

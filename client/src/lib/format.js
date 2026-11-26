@@ -37,11 +37,43 @@ export const initials = (name = '') =>
 export const km = (value) =>
   value === null || value === undefined ? '—' : `${Number(value).toFixed(1)} km`;
 
-export const VEHICLES = { bike: 'Motorbike', scooter: 'Scooter', bicycle: 'Bicycle' };
+export const duration = (minutes) => {
+  if (minutes === null || minutes === undefined) return '—';
+  const value = Math.max(1, Math.round(Number(minutes)));
+  if (value < 60) return `${value} min`;
+  const hours = Math.floor(value / 60);
+  return `${hours}h ${value % 60}m`;
+};
+
+export const VEHICLES = {
+  motorcycle: 'Motorbike',
+  scooter: 'Scooter',
+  bicycle: 'Bicycle',
+  bike: 'Motorbike',
+};
+
+export const CATEGORIES = {
+  document: 'Document',
+  small_parcel: 'Small parcel',
+  food: 'Food',
+  medicine: 'Medicine',
+  fragile: 'Fragile',
+  electronics: 'Electronics',
+};
+
+export const CATEGORY_OPTIONS = [
+  { id: 'document', label: 'Document', hint: 'Envelopes, contracts' },
+  { id: 'small_parcel', label: 'Small parcel', hint: 'Boxes and bags' },
+  { id: 'food', label: 'Food', hint: 'Needs an insulated box' },
+  { id: 'medicine', label: 'Medicine', hint: 'Pharmacy runs' },
+  { id: 'fragile', label: 'Fragile', hint: 'Handle with care' },
+  { id: 'electronics', label: 'Electronics', hint: 'Phones, laptops' },
+];
 
 export const statusLabel = {
   bidding: 'Taking bids',
   assigned: 'Assigned',
+  picked_up: 'Picked up',
   in_transit: 'On the way',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
@@ -50,6 +82,7 @@ export const statusLabel = {
 export const statusTone = {
   bidding: 'emerald',
   assigned: 'indigo',
+  picked_up: 'amber',
   in_transit: 'amber',
   delivered: 'slate',
   cancelled: 'rose',

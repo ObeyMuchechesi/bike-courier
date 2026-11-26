@@ -1,13 +1,22 @@
 # BikeCourier
 
 A two-sided bike courier marketplace: clients post deliveries for free, nearby riders bid
-for them, and riders pay a small fee out of a prepaid wallet for each bid and each exact
-address unlock.
+for them, and riders spend a prepaid wallet on address unlocks and, after their free onboarding
+bids, on each bid. A 12% commission is deducted from the rider's wallet when a delivery is completed.
 
-- **Client** — post a delivery, watch bids arrive, accept one, call the rider, pay on delivery.
-- **Rider** — share a location, unlock addresses when a job looks right, bid with a price and
-  a message, then mark the job in transit and delivered.
+- **Client** — post a delivery (category, weight up to 10 kg, size, fragile/insulated flags),
+  compare bids with ETAs, accept one, follow the live rider pin, hand over a 4-digit code, rate the rider.
+- **Rider** — set vehicle and carrier capacity, see only jobs the bike can carry, unlock addresses,
+  bid with a price and ETA, add pickup/drop-off photos, share live location, complete with the client's OTP.
 - **Admin** — platform stats, user search, block accounts, adjust wallets, cancel deliveries.
+
+## Bike rules
+
+- Parcels are capped at **10 kg**; bicycles typically declare 2–5 kg, scooters and motorbikes up to 10 kg.
+- Food and medicine can require an **insulated box**, so riders without one never see those jobs.
+- The feed filters by capacity and insulation before distance, so riders only see what they can carry.
+- Route distance and ride time come from OSRM (no key); if it is unreachable the server falls back to
+  a scaled straight-line estimate so posting never fails.
 
 ## Stack
 
@@ -27,11 +36,13 @@ functions cannot hold a WebSocket connection. If you move the API to an always-o
 | --- | --- |
 | Post a delivery | Free |
 | Reveal exact pickup/dropoff + contact | `UNLOCK_FEE` (default $0.25) |
-| Place a bid | `BID_FEE` (default $0.50) |
+| Place a bid | Free for the first `FREE_BIDS` (default 20), then `BID_FEE` (default $0.50) |
 | New rider welcome credit | `SIGNUP_BONUS` (default $1.00) |
+| Platform commission | `COMMISSION_RATE` (default 12%) of the agreed fare, charged to the rider on completion |
 
 Debits are atomic (`balance >= fee` guard inside a single `findOneAndUpdate`), so concurrent
-bids can never drive a balance negative. Every movement is written to `wallettransactions`.
+bids can never drive a balance negative. Commission is the one deliberate exception and may take
+a rider's balance below zero; it is still written to `wallettransactions` like every other movement.
 
 ## Local development
 
@@ -46,6 +57,14 @@ Create an admin:
 
 ```bash
 npm run bootstrap:admin -- --email you@example.com --password 'long-password' --name "Your Name"
+```
+
+Older databases created before the bike rules need a one-off backfill, and the API test script
+exercises the whole flow (capability filters, free bids, OTP handover, commission):
+
+```bash
+npm run migrate:bike-fields
+npm run test:api                  # API defaults to http://localhost:5000/api
 ```
 
 ## Address search

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import BidModal from '../components/BidModal';
 import DeliveryCard from '../components/DeliveryCard';
+import RiderCapability from '../components/RiderCapability';
 import { Badge, EmptyState, Loader, Notice, PageHeader, StatCard } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { bidStatusLabel, date, money, statusLabel, statusTone, timeLeft } from '../lib/format';
@@ -14,7 +15,8 @@ function RiderWalletCard() {
       <p className="text-xs uppercase tracking-widest text-emerald-200">Wallet balance</p>
       <p className="mt-2 text-4xl font-extrabold">{money(wallet.balance, wallet.currency)}</p>
       <p className="mt-2 text-xs text-emerald-100/80">
-        Bid fee {money(fees?.bid ?? 0.5)} · Address unlock {money(fees?.unlock ?? 0.25)}
+        Bid fee {money(fees?.bid ?? 0.5)} · Address unlock {money(fees?.unlock ?? 0.25)} ·{' '}
+        {Math.round((fees?.commissionRate ?? 0.12) * 100)}% commission on completion
       </p>
       <Link to="/wallet" className="mt-5 inline-flex rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold hover:bg-emerald-400">
         Top up wallet
@@ -173,7 +175,7 @@ export default function Dashboard() {
 
   if (user.role === 'client') {
     const live = deliveries.filter((job) => job.status === 'bidding');
-    const active = deliveries.filter((job) => ['assigned', 'in_transit'].includes(job.status));
+    const active = deliveries.filter((job) => ['assigned', 'picked_up', 'in_transit'].includes(job.status));
     const done = deliveries.filter((job) => job.status === 'delivered');
 
     return (
@@ -224,7 +226,7 @@ export default function Dashboard() {
     );
   }
 
-  const activeJobs = deliveries.filter((job) => ['assigned', 'in_transit'].includes(job.status));
+  const activeJobs = deliveries.filter((job) => ['assigned', 'picked_up', 'in_transit'].includes(job.status));
   const myBids = deliveries.filter((job) => job.myBid);
   const wins = myBids.filter((job) => job.myBid.status === 'accepted');
 
@@ -233,7 +235,11 @@ export default function Dashboard() {
       <PageHeader
         eyebrow={`Hello, ${user.name.split(' ')[0]}`}
         title="Rider dashboard"
-        description={`Each bid costs ${bidFee} from your wallet. Unlock an address only when the job looks right.`}
+        description={
+          (user.totalBids || 0) < (fees?.freeBids ?? 20)
+            ? `Your first ${fees?.freeBids ?? 20} bids are free — after that each bid costs ${bidFee}.`
+            : `Each bid costs ${bidFee} from your wallet. A ${Math.round((fees?.commissionRate ?? 0.12) * 100)}% commission applies on completion.`
+        }
         action={
           <Link to="/jobs" className="btn-primary">
             Browse live jobs
@@ -245,8 +251,9 @@ export default function Dashboard() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <RiderWalletCard />
-        <div className="lg:col-span-2">
+        <div className="space-y-4 lg:col-span-2">
           <AvailabilityCard />
+          <RiderCapability />
         </div>
       </div>
 

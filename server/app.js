@@ -46,6 +46,8 @@ app.get('/api/meta', (req, res) => {
   res.json({
     name: 'BikeCourier',
     fees: fees(),
+    parcelCategories: require('./services/pricing').CATEGORIES,
+    maxWeightKg: require('./models/DeliveryRequest').MAX_WEIGHT_KG,
     payments: { paynow: paynow.isConfigured() },
   });
 });
@@ -53,6 +55,7 @@ app.get('/api/meta', (req, res) => {
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/geo', require('./routes/geo'));
 app.use('/api/deliveries', require('./routes/deliveries'));
+app.use('/api/media', require('./routes/media'));
 app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/admin', require('./routes/admin'));
 

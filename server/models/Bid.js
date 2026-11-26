@@ -10,6 +10,7 @@ const bidSchema = new mongoose.Schema(
     },
     rider: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     amount: { type: Number, required: true, min: 0.01 },
+    etaMinutes: { type: Number, min: 1, max: 600 },
     message: { type: String, trim: true, maxlength: 400 },
     status: {
       type: String,
@@ -29,6 +30,7 @@ bidSchema.methods.toPublic = function toPublic() {
     _id: this._id,
     deliveryRequest: this.deliveryRequest,
     amount: this.amount,
+    etaMinutes: this.etaMinutes ?? null,
     message: this.message || '',
     status: this.status,
     rider: rider?._id
@@ -36,8 +38,11 @@ bidSchema.methods.toPublic = function toPublic() {
           _id: rider._id,
           name: rider.name,
           rating: rider.rating,
+          ratingCount: rider.ratingCount || 0,
           totalDeliveries: rider.totalDeliveries,
           vehicleType: rider.vehicleType,
+          carrierCapacityKg: rider.carrierCapacityKg ?? null,
+          hasInsulatedBox: Boolean(rider.hasInsulatedBox),
           phone: rider.phone || '',
         }
       : rider,

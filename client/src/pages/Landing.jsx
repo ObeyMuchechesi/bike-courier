@@ -13,7 +13,7 @@ const steps = [
   },
   {
     title: 'Pick and track',
-    body: 'Accept the best bid, get the rider’s contact, then follow the delivery to the door.',
+    body: 'Accept the best bid, follow the live rider pin, then confirm handover with a 4-digit code.',
   },
 ];
 
@@ -21,6 +21,8 @@ export default function Landing() {
   const { user, fees } = useAuth();
   const bidFee = fees?.bid ?? 0.5;
   const unlockFee = fees?.unlock ?? 0.25;
+  const freeBids = fees?.freeBids ?? 20;
+  const commission = Math.round((fees?.commissionRate ?? 0.12) * 100);
 
   return (
     <div className="space-y-20">
@@ -68,7 +70,7 @@ export default function Landing() {
             </div>
             <div>
               <dt className="text-xs uppercase tracking-wide text-emerald-200">Bids</dt>
-              <dd className="mt-1 text-lg font-semibold">{money(bidFee)} each</dd>
+              <dd className="mt-1 text-lg font-semibold">First {freeBids} free</dd>
             </div>
             <div>
               <dt className="text-xs uppercase tracking-wide text-emerald-200">Address unlock</dt>
@@ -122,11 +124,17 @@ export default function Landing() {
             </div>
             <div className="flex items-center justify-between p-4">
               <span className="text-sm text-slate-600">Place a bid</span>
-              <span className="text-sm font-semibold text-slate-900">{money(bidFee)}</span>
+              <span className="text-sm font-semibold text-slate-900">
+                Free for your first {freeBids}, then {money(bidFee)}
+              </span>
             </div>
             <div className="flex items-center justify-between p-4">
               <span className="text-sm text-slate-600">Delivery price</span>
               <span className="text-sm font-semibold text-slate-900">Agreed with the client</span>
+            </div>
+            <div className="flex items-center justify-between p-4">
+              <span className="text-sm text-slate-600">Platform commission</span>
+              <span className="text-sm font-semibold text-slate-900">{commission}% on completion</span>
             </div>
           </div>
           <p className="text-xs text-slate-500">
