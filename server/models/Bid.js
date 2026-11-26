@@ -12,6 +12,9 @@ const bidSchema = new mongoose.Schema(
     amount: { type: Number, required: true, min: 0.01 },
     etaMinutes: { type: Number, min: 1, max: 600 },
     message: { type: String, trim: true, maxlength: 400 },
+    presentedAt: { type: Date, default: null },
+    viewedCount: { type: Number, default: 0, min: 0 },
+    skipped: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ['pending', 'accepted', 'rejected', 'withdrawn'],
@@ -23,6 +26,7 @@ const bidSchema = new mongoose.Schema(
 
 // One bid per rider per job: also stops double-charging the bid fee.
 bidSchema.index({ deliveryRequest: 1, rider: 1 }, { unique: true });
+bidSchema.index({ deliveryRequest: 1, status: 1, createdAt: 1 });
 
 bidSchema.methods.toPublic = function toPublic() {
   const rider = this.rider;
@@ -33,6 +37,9 @@ bidSchema.methods.toPublic = function toPublic() {
     etaMinutes: this.etaMinutes ?? null,
     message: this.message || '',
     status: this.status,
+    presentedAt: this.presentedAt || null,
+    viewedCount: this.viewedCount || 0,
+    skipped: Boolean(this.skipped),
     rider: rider?._id
       ? {
           _id: rider._id,

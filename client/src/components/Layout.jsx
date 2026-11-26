@@ -36,7 +36,7 @@ export default function Layout() {
 
   return (
     <div className="min-h-screen bg-ink-100">
-      <header className="sticky top-0 z-40 border-b border-ink-200/70 bg-white/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-ink-200/70 bg-white/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <Link to={user ? homeFor(user.role) : '/'} className="flex items-center gap-2.5">
             <span className="grid h-9 w-9 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-teal-600 shadow-sm">
@@ -131,7 +131,7 @@ export default function Layout() {
       </header>
 
       {fullBleed ? (
-        <main className="h-[calc(100dvh-4rem)] overflow-hidden">
+        <main className="h-[calc(100dvh-4rem-env(safe-area-inset-top))] overflow-hidden">
           <Outlet />
         </main>
       ) : (

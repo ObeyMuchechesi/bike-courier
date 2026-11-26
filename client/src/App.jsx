@@ -12,6 +12,7 @@ import RiderEarnings from './pages/RiderEarnings';
 import DeliveryDetail from './pages/DeliveryDetail';
 import Wallet from './pages/Wallet';
 import Admin from './pages/Admin';
+import InstallPrompt from './pwa/InstallPrompt';
 
 function Protected({ roles, children }) {
   const { user, loading } = useAuth();
@@ -24,7 +25,9 @@ function Protected({ roles, children }) {
 
 export default function App() {
   return (
-    <Routes>
+    <>
+      <InstallPrompt />
+      <Routes>
       <Route element={<Layout />}>
         <Route index element={<Landing />} />
         <Route path="/login" element={<Login />} />
@@ -128,6 +131,7 @@ export default function App() {
         />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>
-    </Routes>
+      </Routes>
+    </>
   );
 }

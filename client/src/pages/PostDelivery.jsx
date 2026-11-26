@@ -108,7 +108,7 @@ export default function PostDelivery() {
         pickup: { address: pickup.address, coordinates: { lat: pickup.lat, lng: pickup.lng } },
         dropoff: { address: dropoff.address, coordinates: { lat: dropoff.lat, lng: dropoff.lng } },
       });
-      navigate(`/deliveries/${data.delivery._id}`);
+      navigate(`/bids/${data.delivery._id}`);
     } catch (err) {
       setError(errorMessage(err, 'Could not post the delivery.'));
     } finally {

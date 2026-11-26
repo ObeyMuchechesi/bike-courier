@@ -18,6 +18,7 @@ const router = express.Router();
 const MAX_WEIGHT_KG = DeliveryRequest.MAX_WEIGHT_KG;
 const MAX_PHOTO_BYTES = 400 * 1024;
 const RETURN_TRIP_KM = 3;
+const BID_SLIDE_SECONDS = 30;
 
 const fail = (status, code, message) => {
   const error = new Error(message);
@@ -70,6 +71,14 @@ const parseDimensions = (value) => {
 
 const bidView = (bid) =>
   bid ? { _id: bid._id, amount: bid.amount, etaMinutes: bid.etaMinutes ?? null, status: bid.status } : null;
+
+const clientBid = async (deliveryId, bidId, clientId) => {
+  const job = await DeliveryRequest.exists({ _id: deliveryId, client: clientId });
+  if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+  const bid = await Bid.findOne({ _id: bidId, deliveryRequest: deliveryId, status: 'pending' });
+  if (!bid) throw fail(404, 'NOT_FOUND', 'That bid is no longer available.');
+  return bid;
+};
 
 /** Riders only see exact addresses after spending an unlock. */
 const unlockedFor = async (riderId, deliveryIds) => {
@@ -536,6 +545,59 @@ router.get('/:id/bids', auth('client', 'admin'), async (req, res, next) => {
       .sort({ amount: 1 });
 
     res.json({ bids: bids.map((bid) => bid.toPublic()), delivery: job.toPublic({ viewer: req.user }) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// FIFO presentation queue for the client's 30-second rider carousel.
+router.get('/:id/queue', auth('client'), async (req, res, next) => {
+  try {
+    const job = await DeliveryRequest.findOne({ _id: req.params.id, client: req.user._id });
+    if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+
+    const bids = await Bid.find({ deliveryRequest: job._id, status: 'pending' })
+      .populate('rider', 'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone')
+      .sort({ createdAt: 1 });
+
+    res.json({
+      delivery: job.toPublic({ viewer: req.user }),
+      bids: bids.map((bid) => bid.toPublic()),
+      slideSeconds: BID_SLIDE_SECONDS,
+      cycleStartedAt: Date.now(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/bids/:bidId/presented', auth('client'), async (req, res, next) => {
+  try {
+    await clientBid(req.params.id, req.params.bidId, req.user._id);
+    const bid = await Bid.findByIdAndUpdate(
+      req.params.bidId,
+      { $max: { presentedAt: new Date() }, $inc: { viewedCount: 1 } },
+      { new: true }
+    );
+    res.json({
+      ok: true,
+      bid: {
+        _id: bid._id,
+        presentedAt: bid.presentedAt,
+        viewedCount: bid.viewedCount,
+        skipped: Boolean(bid.skipped),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/bids/:bidId/skip', auth('client'), async (req, res, next) => {
+  try {
+    await clientBid(req.params.id, req.params.bidId, req.user._id);
+    await Bid.updateOne({ _id: req.params.bidId }, { $set: { skipped: true } });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

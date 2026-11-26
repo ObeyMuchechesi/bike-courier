@@ -202,7 +202,14 @@ export default function Dashboard() {
               />
             </div>
           ) : (
-            deliveries.slice(0, 6).map((job) => <DeliveryCard key={job._id} job={job} />)
+            deliveries.slice(0, 6).map((job) => (
+              <DeliveryCard
+                key={job._id}
+                job={job}
+                to={job.status === 'bidding' ? `/bids/${job._id}` : `/deliveries/${job._id}`}
+                actionLabel={job.status === 'bidding' ? 'View bids' : 'Details'}
+              />
+            ))
           )}
         </section>
 

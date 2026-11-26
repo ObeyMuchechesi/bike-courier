@@ -165,6 +165,35 @@ const run = async () => {
   check('client sees the bid with ETA', clientBids.data?.bids?.[0]?.etaMinutes === 25, clientBids.data?.bids?.[0]);
   check('bid carries rider capability', clientBids.data?.bids?.[0]?.rider?.carrierCapacityKg === 10, clientBids.data?.bids?.[0]?.rider);
 
+  const queue = await req(`/deliveries/${job._id}/queue`, { token: client.data.token });
+  check('client gets the FIFO bid queue', queue.status === 200 && queue.data?.bids?.length === 1, queue.data);
+  check('carousel window is 30 seconds', queue.data?.slideSeconds === 30, queue.data?.slideSeconds);
+  check('new bids start unpresented', queue.data?.bids?.[0]?.presentedAt === null && queue.data?.bids?.[0]?.viewedCount === 0, queue.data?.bids?.[0]);
+
+  const riderQueue = await req(`/deliveries/${job._id}/queue`, { token: rider.data.token });
+  check('riders cannot read the client queue', riderQueue.status === 403, riderQueue.data);
+
+  const presented = await req(`/deliveries/${job._id}/bids/${bid.data.bid._id}/presented`, {
+    method: 'POST',
+    token: client.data.token,
+  });
+  check('presentation is tracked', presented.status === 200 && presented.data?.bid?.viewedCount === 1 && Boolean(presented.data?.bid?.presentedAt), presented.data);
+
+  const presentedAgain = await req(`/deliveries/${job._id}/bids/${bid.data.bid._id}/presented`, {
+    method: 'POST',
+    token: client.data.token,
+  });
+  check('repeat presentation increments the view count', presentedAgain.data?.bid?.viewedCount === 2, presentedAgain.data);
+
+  const skipped = await req(`/deliveries/${job._id}/bids/${bid.data.bid._id}/skip`, {
+    method: 'POST',
+    token: client.data.token,
+  });
+  check('client can mark a bid skipped', skipped.status === 200 && skipped.data?.ok === true, skipped.data);
+
+  const queueAfterSkip = await req(`/deliveries/${job._id}/queue`, { token: client.data.token });
+  check('skipped bids stay in the rotating queue', queueAfterSkip.data?.bids?.[0]?.skipped === true && queueAfterSkip.data?.bids?.length === 1, queueAfterSkip.data?.bids);
+
   const accepted = await req(`/deliveries/${job._id}/bids/${bid.data.bid._id}/accept`, {
     method: 'POST',
     token: client.data.token,
@@ -172,6 +201,9 @@ const run = async () => {
   check('bid accepted', accepted.data?.delivery?.status === 'assigned', accepted.data?.delivery?.status);
   check('agreed fare recorded', accepted.data?.delivery?.finalAmount === 4, accepted.data?.delivery?.finalAmount);
   check('client receives a 4-digit handover code', /^\d{4}$/.test(accepted.data?.delivery?.otp || ''), accepted.data?.delivery?.otp);
+
+  const closedQueue = await req(`/deliveries/${job._id}/queue`, { token: client.data.token });
+  check('accepting a bid empties the presentation queue', closedQueue.data?.delivery?.status === 'assigned' && closedQueue.data?.bids?.length === 0, closedQueue.data);
 
   const activeMine = await req('/deliveries/active/mine', { token: rider.data.token });
   check('rider sees the delivery in hand', activeMine.data?.delivery?._id === job._id, activeMine.data?.delivery?._id);

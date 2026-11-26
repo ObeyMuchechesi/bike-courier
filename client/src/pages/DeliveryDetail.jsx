@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, errorMessage, isInsufficientFunds } from '../api/client';
 import BidModal from '../components/BidModal';
+import BidCarousel from '../components/BidCarousel';
 import DeliveryPhoto from '../components/DeliveryPhoto';
 import PhotoCapture from '../components/PhotoCapture';
 import { Badge, Loader, Modal, Notice, StatCard } from '../components/ui';
@@ -57,7 +58,12 @@ export default function DeliveryDetail() {
       const { data } = await api.get(`/deliveries/${id}`);
       setDelivery(data.delivery);
       setMyBid(data.myBid || null);
-      if (user.role === 'client' || user.role === 'admin') {
+      if (user.role === 'client') {
+        const endpoint = data.delivery.status === 'bidding' ? 'queue' : 'bids';
+        const { data: bidData } = await api.get(`/deliveries/${id}/${endpoint}`);
+        setBids(bidData.bids || []);
+        setDelivery(bidData.delivery);
+      } else if (user.role === 'admin') {
         const { data: bidData } = await api.get(`/deliveries/${id}/bids`);
         setBids(bidData.bids || []);
         setDelivery(bidData.delivery);
@@ -171,13 +177,10 @@ export default function DeliveryDetail() {
     });
   };
 
-  const accept = (bidId) => {
-    if (!window.confirm('Accept this bid? Every other bid will be declined.')) return;
-    run(`accept-${bidId}`, async () => {
-      const { data } = await api.post(`/deliveries/${id}/bids/${bidId}/accept`);
-      setDelivery(data.delivery);
-      await load();
-    });
+  const bidAccepted = (updatedDelivery) => {
+    setDelivery(updatedDelivery);
+    setNotice('Rider accepted. Every other bid was declined — you can now track the delivery.');
+    load();
   };
 
   const cancel = () => {
@@ -281,6 +284,22 @@ export default function DeliveryDetail() {
 
       {actionError && <Notice tone="error">{actionError}</Notice>}
       {notice && <Notice tone="success">{notice}</Notice>}
+
+      {isClient && delivery.status === 'bidding' && (
+        <section className="card p-5 sm:p-6">
+          <BidCarousel deliveryId={delivery._id} bids={bids} onAccepted={bidAccepted} />
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={cancel}
+              disabled={Boolean(busy)}
+              className="text-sm font-semibold text-rose-600 hover:underline disabled:opacity-50"
+            >
+              Cancel this delivery
+            </button>
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-5">
@@ -432,11 +451,11 @@ export default function DeliveryDetail() {
             )}
           </div>
 
-          {isClient && (
+          {isClient && delivery.status !== 'bidding' && (
             <div className="card p-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">Bids</h2>
-                <span className="text-xs text-slate-500">Lowest first · updates live</span>
+                <span className="text-xs text-slate-500">Final results</span>
               </div>
 
               {bids.length === 0 ? (
@@ -470,30 +489,13 @@ export default function DeliveryDetail() {
                       </div>
                       <div className="flex items-center gap-3 sm:flex-col sm:items-end">
                         <p className="text-lg font-bold text-slate-900">{money(bid.amount)}</p>
-                        {bid.status === 'pending' && delivery.status === 'bidding' ? (
-                          <button
-                            type="button"
-                            onClick={() => accept(bid._id)}
-                            disabled={Boolean(busy)}
-                            className="btn-primary px-4 py-1.5 text-xs"
-                          >
-                            {busy === `accept-${bid._id}` ? 'Accepting…' : 'Accept bid'}
-                          </button>
-                        ) : (
-                          <Badge tone={bid.status === 'accepted' ? 'emerald' : 'slate'}>
-                            {bidStatusLabel[bid.status]}
-                          </Badge>
-                        )}
+                        <Badge tone={bid.status === 'accepted' ? 'emerald' : 'slate'}>
+                          {bidStatusLabel[bid.status]}
+                        </Badge>
                       </div>
                     </li>
                   ))}
                 </ul>
-              )}
-
-              {delivery.status === 'bidding' && (
-                <button type="button" onClick={cancel} disabled={Boolean(busy)} className="mt-5 text-sm font-semibold text-rose-600 hover:underline">
-                  Cancel this delivery
-                </button>
               )}
             </div>
           )}

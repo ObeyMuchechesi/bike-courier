@@ -41,7 +41,7 @@ function RouteRow({ tone, label, masked }) {
   );
 }
 
-export default function DeliveryCard({ job, onBid, compact = false }) {
+export default function DeliveryCard({ job, onBid, compact = false, to, actionLabel = 'Details' }) {
   const pickup = job.pickup?.address || job.pickup?.area || 'Pickup';
   const dropoff = job.dropoff?.address || job.dropoff?.area || 'Dropoff';
   const canBid = job.status === 'bidding' && !job.myBid;
@@ -101,10 +101,10 @@ export default function DeliveryCard({ job, onBid, compact = false }) {
 
       <div className="mt-4 flex items-center gap-2">
         <Link
-          to={`/deliveries/${job._id}`}
+          to={to || `/deliveries/${job._id}`}
           className="flex-1 rounded-2xl bg-ink-100 py-2.5 text-center text-sm font-semibold text-ink-900 transition hover:bg-ink-200 active:scale-[.98]"
         >
-          Details
+          {actionLabel}
         </Link>
         {job.myBid ? (
           <span
