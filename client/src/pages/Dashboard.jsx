@@ -1,0 +1,371 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, errorMessage } from '../api/client';
+import BidModal from '../components/BidModal';
+import DeliveryCard from '../components/DeliveryCard';
+import { Badge, EmptyState, Loader, Notice, PageHeader, StatCard } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import { bidStatusLabel, date, money, statusLabel, statusTone, timeLeft } from '../lib/format';
+
+function RiderWalletCard() {
+  const { wallet, fees } = useAuth();
+  return (
+    <div className="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-900 p-6 text-white shadow-lg">
+      <p className="text-xs uppercase tracking-widest text-emerald-200">Wallet balance</p>
+      <p className="mt-2 text-4xl font-extrabold">{money(wallet.balance, wallet.currency)}</p>
+      <p className="mt-2 text-xs text-emerald-100/80">
+        Bid fee {money(fees?.bid ?? 0.5)} · Address unlock {money(fees?.unlock ?? 0.25)}
+      </p>
+      <Link to="/wallet" className="mt-5 inline-flex rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold hover:bg-emerald-400">
+        Top up wallet
+      </Link>
+    </div>
+  );
+}
+
+function AvailabilityCard() {
+  const { user, updateProfile } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const toggle = async (event) => {
+    setBusy(true);
+    setMessage('');
+    try {
+      await updateProfile({ isAvailable: event.target.checked });
+    } catch (err) {
+      setMessage(errorMessage(err, 'Could not update availability.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shareLocation = () => {
+    if (!navigator.geolocation) {
+      setMessage('This browser cannot share a location.');
+      return;
+    }
+    setLocating(true);
+    setMessage('');
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          await updateProfile({
+            location: { lat: position.coords.latitude, lng: position.coords.longitude },
+          });
+          setMessage('Location saved — the job feed is now sorted by distance.');
+        } catch (err) {
+          setMessage(errorMessage(err, 'Could not save your location.'));
+        } finally {
+          setLocating(false);
+        }
+      },
+      () => {
+        setMessage('Location permission was declined.');
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  return (
+    <div className="card p-5">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold text-slate-900">Available for jobs</p>
+          <p className="text-xs text-slate-500">
+            {user.isAvailable ? 'Clients can see you are online.' : 'Turn on when you are ready to ride.'}
+          </p>
+        </div>
+        <label className="relative inline-flex cursor-pointer items-center">
+          <input type="checkbox" checked={user.isAvailable} onChange={toggle} disabled={busy} className="peer sr-only" />
+          <span className="h-7 w-12 rounded-full bg-slate-300 transition peer-checked:bg-emerald-600" />
+          <span className="absolute left-1 h-5 w-5 rounded-full bg-white transition peer-checked:translate-x-5" />
+        </label>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={shareLocation} disabled={locating} className="btn-ghost">
+          {locating ? 'Finding you…' : user.location ? 'Update my location' : 'Share my location'}
+        </button>
+        {user.location ? (
+          <span className="text-xs text-slate-500">
+            Pin saved {Number(user.location.lat).toFixed(3)}, {Number(user.location.lng).toFixed(3)}
+          </span>
+        ) : (
+          <span className="text-xs text-slate-500">No pin yet — the feed shows every live job.</span>
+        )}
+      </div>
+      {message && <p className="mt-3 text-xs text-emerald-700">{message}</p>}
+    </div>
+  );
+}
+
+export default function Dashboard() {
+  const { user, fees } = useAuth();
+  const [deliveries, setDeliveries] = useState([]);
+  const [nearby, setNearby] = useState([]);
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [bidJob, setBidJob] = useState(null);
+
+  const locationKey = user?.location ? `${user.location.lat},${user.location.lng}` : 'none';
+
+  const load = useCallback(async () => {
+    try {
+      setError('');
+      if (user.role === 'admin') {
+        const { data } = await api.get('/admin/stats');
+        setStats(data);
+      } else {
+        const { data } = await api.get('/deliveries');
+        setDeliveries(data.deliveries || []);
+        if (user.role === 'rider') {
+          const params = user.location ? { lat: user.location.lat, lng: user.location.lng } : {};
+          const { data: feed } = await api.get('/deliveries/nearby', { params });
+          setNearby((feed.deliveries || []).slice(0, 3));
+        }
+      }
+    } catch (err) {
+      setError(errorMessage(err, 'Could not load your dashboard.'));
+    } finally {
+      setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.role, locationKey]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (loading) return <Loader label="Loading your dashboard…" />;
+
+  const bidFee = money(fees?.bid ?? 0.5);
+
+  if (user.role === 'admin') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Admin"
+          title="Marketplace overview"
+          description="Live counts across the whole platform."
+          action={
+            <Link to="/admin" className="btn-primary">
+              Open console
+            </Link>
+          }
+        />
+        {stats && (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard label="Open jobs" value={stats.openJobs} hint="Still taking bids" tone="emerald" />
+            <StatCard label="Clients" value={stats.clients} />
+            <StatCard label="Riders" value={stats.riders} />
+            <StatCard label="Bids placed" value={stats.bids} />
+            <StatCard label="Fee revenue" value={money(stats.feeRevenue)} hint="Bid + unlock fees" />
+            <StatCard label="Wallet float" value={money(stats.walletFloat)} hint="Rider balances held" />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (user.role === 'client') {
+    const live = deliveries.filter((job) => job.status === 'bidding');
+    const active = deliveries.filter((job) => ['assigned', 'in_transit'].includes(job.status));
+    const done = deliveries.filter((job) => job.status === 'delivered');
+
+    return (
+      <div className="space-y-8">
+        <PageHeader
+          eyebrow={`Hello, ${user.name.split(' ')[0]}`}
+          title="Your deliveries"
+          description="Post a job, compare rider bids and track the delivery to the door."
+          action={
+            <Link to="/deliveries/new" className="btn-primary">
+              Post a delivery
+            </Link>
+          }
+        />
+
+        {error && <Notice tone="error">{error}</Notice>}
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <StatCard label="Taking bids" value={live.length} tone="emerald" hint="Waiting for riders" />
+          <StatCard label="In progress" value={active.length} hint="Assigned or on the way" />
+          <StatCard label="Delivered" value={done.length} />
+        </div>
+
+        <section className="grid gap-4 lg:grid-cols-2">
+          {deliveries.length === 0 ? (
+            <div className="lg:col-span-2">
+              <EmptyState
+                title="Nothing posted yet"
+                description="Create your first delivery and let nearby riders come to you with a price."
+                action={
+                  <Link to="/deliveries/new" className="btn-primary">
+                    Post a delivery
+                  </Link>
+                }
+              />
+            </div>
+          ) : (
+            deliveries.slice(0, 6).map((job) => <DeliveryCard key={job._id} job={job} />)
+          )}
+        </section>
+
+        {live.length > 0 && (
+          <Notice tone="info">
+            Tip: deliveries with a budget and a clear description attract more bids.
+          </Notice>
+        )}
+      </div>
+    );
+  }
+
+  const activeJobs = deliveries.filter((job) => ['assigned', 'in_transit'].includes(job.status));
+  const myBids = deliveries.filter((job) => job.myBid);
+  const wins = myBids.filter((job) => job.myBid.status === 'accepted');
+
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        eyebrow={`Hello, ${user.name.split(' ')[0]}`}
+        title="Rider dashboard"
+        description={`Each bid costs ${bidFee} from your wallet. Unlock an address only when the job looks right.`}
+        action={
+          <Link to="/jobs" className="btn-primary">
+            Browse live jobs
+          </Link>
+        }
+      />
+
+      {error && <Notice tone="error">{error}</Notice>}
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <RiderWalletCard />
+        <div className="lg:col-span-2">
+          <AvailabilityCard />
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatCard label="Active deliveries" value={activeJobs.length} tone="emerald" />
+        <StatCard label="Bids placed" value={myBids.length} />
+        <StatCard label="Bids accepted" value={wins.length} />
+      </div>
+
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-slate-900">Jobs near you</h2>
+          <Link to="/jobs" className="text-sm font-semibold text-emerald-700 hover:underline">
+            See all
+          </Link>
+        </div>
+        {nearby.length === 0 ? (
+          <EmptyState
+            icon="🛵"
+            title="No live jobs right now"
+            description="New deliveries appear here as soon as clients post them."
+            action={
+              <Link to="/jobs" className="btn-ghost">
+                Refresh job feed
+              </Link>
+            }
+          />
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-2">
+            {nearby.map((job) => (
+              <DeliveryCard key={job._id} job={job} onBid={setBidJob} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-lg font-bold text-slate-900">Your active deliveries</h2>
+        {activeJobs.length === 0 ? (
+          <div className="card p-6 text-sm text-slate-600">
+            Win a bid and the delivery will show up here with start and complete buttons.
+          </div>
+        ) : (
+          <div className="card divide-y divide-slate-100">
+            {activeJobs.map((job) => (
+              <Link key={job._id} to={`/deliveries/${job._id}`} className="flex items-center justify-between gap-4 p-4 hover:bg-slate-50">
+                <div>
+                  <p className="font-semibold text-slate-900">{job.title}</p>
+                  <p className="text-xs text-slate-500">
+                    {job.pickup.address || job.pickup.area} → {job.dropoff.address || job.dropoff.area}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Badge tone={statusTone[job.status]}>{statusLabel[job.status]}</Badge>
+                  {job.myBid && <span className="text-sm font-semibold text-slate-900">{money(job.myBid.amount)}</span>}
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-lg font-bold text-slate-900">Your bids</h2>
+        {myBids.length === 0 ? (
+          <div className="card p-6 text-sm text-slate-600">
+            You have not bid on anything yet. Open the job feed to place your first bid.
+          </div>
+        ) : (
+          <div className="card overflow-hidden">
+            <table className="min-w-full text-sm">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="table-head px-4 py-3">Delivery</th>
+                  <th className="table-head px-4 py-3">Bid</th>
+                  <th className="table-head px-4 py-3">Status</th>
+                  <th className="table-head px-4 py-3">Posted</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {myBids.map((job) => (
+                  <tr key={job._id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3">
+                      <Link to={`/deliveries/${job._id}`} className="font-medium text-slate-900 hover:underline">
+                        {job.title}
+                      </Link>
+                      {job.status === 'bidding' && (
+                        <p className="text-xs text-emerald-700">{timeLeft(job.biddingEndsAt)}</p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-slate-900">{money(job.myBid.amount)}</td>
+                    <td className="px-4 py-3">
+                      <Badge
+                        tone={
+                          job.myBid.status === 'accepted'
+                            ? 'emerald'
+                            : job.myBid.status === 'pending'
+                              ? 'indigo'
+                              : 'slate'
+                        }
+                      >
+                        {bidStatusLabel[job.myBid.status]}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-slate-500">{date(job.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <BidModal
+        job={bidJob}
+        open={Boolean(bidJob)}
+        onClose={() => setBidJob(null)}
+        onDone={() => load()}
+      />
+    </div>
+  );
+}
