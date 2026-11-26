@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
+import WalletCard from '../components/WalletCard';
 import { Loader, Notice, PageHeader } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { dateTime, money } from '../lib/format';
@@ -129,16 +130,14 @@ export default function Wallet() {
       {notice && <Notice tone="success">{notice}</Notice>}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
-        <div className="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-900 p-7 text-white shadow-lg">
-          <p className="text-xs uppercase tracking-widest text-emerald-200">Available balance</p>
-          <p className="mt-2 text-5xl font-extrabold">{money(wallet.balance, wallet.currency)}</p>
+        <WalletCard showTopUp={false}>
           <p className="mt-3 text-sm text-emerald-100/80">
             Covers roughly {Math.floor((wallet.balance || 0) / (fees?.bid ?? 0.5))} bids and{' '}
             {Math.floor((wallet.balance || 0) / (fees?.unlock ?? 0.25))} unlocks.
           </p>
 
           {pending && pending.status === 'pending' && (
-            <div className="mt-5 rounded-xl bg-white/10 p-4 text-sm ring-1 ring-white/20">
+            <div className="mt-5 rounded-2xl bg-white/10 p-4 text-sm ring-1 ring-white/20">
               <p className="font-semibold">Waiting for {money(pending.amount)}</p>
               <p className="mt-1 text-xs text-emerald-100/90">
                 {pending.instructions || 'Confirm the payment on your phone. This page updates automatically.'}
@@ -146,7 +145,7 @@ export default function Wallet() {
               <p className="mt-2 font-mono text-[11px] text-emerald-200/80">Ref: {pending.reference}</p>
             </div>
           )}
-        </div>
+        </WalletCard>
 
         <form onSubmit={submit} className="card space-y-4 p-6">
           <h2 className="text-base font-bold text-slate-900">Top up</h2>

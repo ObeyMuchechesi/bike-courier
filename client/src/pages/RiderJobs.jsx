@@ -1,13 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import BidModal from '../components/BidModal';
 import DeliveryCard from '../components/DeliveryCard';
-import { EmptyState, Loader, Notice, PageHeader } from '../components/ui';
+import { EmptyState, Loader, Notice } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { money, VEHICLES } from '../lib/format';
 
+const MapCanvas = lazy(() => import('../components/MapCanvas'));
+
 const RADIUS_OPTIONS = [3, 5, 8, 12, 20];
+
+function LocateIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-5 w-5" aria-hidden="true">
+      <circle cx="12" cy="12" r="7" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 export default function RiderJobs() {
   const { user, wallet, fees, updateProfile } = useAuth();
@@ -20,6 +32,9 @@ export default function RiderJobs() {
   const [notice, setNotice] = useState('');
 
   const locKey = user?.location ? `${user.location.lat},${user.location.lng}` : 'none';
+  const position = user?.location
+    ? { lat: Number(user.location.lat), lng: Number(user.location.lng) }
+    : null;
 
   const load = useCallback(async () => {
     try {
@@ -47,6 +62,18 @@ export default function RiderJobs() {
     return () => clearInterval(timer);
   }, [load]);
 
+  const markers = useMemo(() => {
+    const pins = [];
+    if (position) pins.push({ id: 'me', ...position, tone: 'brand', label: 'You' });
+    jobs.forEach((job) => {
+      const [lng, lat] = job.pickup?.coordinates || [];
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        pins.push({ id: job._id, lat, lng, tone: 'ink', label: job.title });
+      }
+    });
+    return pins;
+  }, [jobs, position?.lat, position?.lng]);
+
   const shareLocation = () => {
     if (!navigator.geolocation) {
       setNotice('This browser cannot share a location.');
@@ -54,10 +81,10 @@ export default function RiderJobs() {
     }
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
-      async (position) => {
+      async (next) => {
         try {
           await updateProfile({
-            location: { lat: position.coords.latitude, lng: position.coords.longitude },
+            location: { lat: next.coords.latitude, lng: next.coords.longitude },
           });
           setNotice('Location saved. Jobs are now sorted by distance.');
         } catch (err) {
@@ -74,119 +101,161 @@ export default function RiderJobs() {
     );
   };
 
-  const toggleAvailable = async (event) => {
+  const toggleAvailable = async () => {
     try {
-      await updateProfile({ isAvailable: event.target.checked });
+      await updateProfile({ isAvailable: !user.isAvailable });
     } catch (err) {
       setNotice(errorMessage(err, 'Could not update availability.'));
     }
   };
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Job feed"
-        title="Live deliveries"
-        description="Refresh happens automatically every few seconds. Unlock an address only when you are ready to bid."
-        action={
-          <Link to="/wallet" className="btn-ghost">
-            Wallet {money(wallet.balance, wallet.currency)}
-          </Link>
-        }
-      />
+  const freeLeft = Math.max(0, (fees?.freeBids ?? 20) - (user.totalBids || 0));
 
-      <div className="card flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500" htmlFor="radius">
-              Radius
-            </label>
-            <select
-              id="radius"
-              value={radius}
-              onChange={(event) => setRadius(Number(event.target.value))}
-              className="input py-2"
-            >
-              {RADIUS_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option} km
-                </option>
-              ))}
-            </select>
+  return (
+    <div className="relative h-full w-full overflow-hidden">
+      <div className="absolute inset-0">
+        <Suspense fallback={<div className="h-full w-full bg-ink-200" />}>
+          <MapCanvas
+            markers={markers}
+            center={position ? [position.lat, position.lng] : undefined}
+            zoom={14}
+            radiusKm={position ? radius : undefined}
+            className="h-full w-full"
+          />
+        </Suspense>
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 p-3 sm:p-4">
+        <div className="pointer-events-auto mx-auto flex max-w-md items-center gap-2 rounded-3xl bg-white/95 p-2 shadow-float ring-1 ring-ink-900/5 backdrop-blur-xl lg:ml-4 lg:mr-auto lg:max-w-xl">
+          <button
+            type="button"
+            onClick={toggleAvailable}
+            className={`flex items-center gap-2 rounded-2xl px-3 py-2 text-xs font-bold transition ${
+              user.isAvailable ? 'bg-brand-50 text-brand-700' : 'bg-ink-100 text-ink-600'
+            }`}
+            title="Toggle availability"
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${user.isAvailable ? 'bg-brand-500' : 'bg-ink-400'}`}
+            />
+            {user.isAvailable ? 'Online' : 'Offline'}
+          </button>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-ink-900">
+              {loading ? 'Finding deliveries…' : `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} nearby`}
+            </p>
+            <p className="truncate text-[11px] text-ink-500">
+              {position ? `Within ${radius} km of you` : 'Share your location for closer jobs'}
+            </p>
           </div>
-          <button type="button" onClick={shareLocation} disabled={locating} className="btn-ghost self-end">
-            {locating ? 'Finding you…' : user.location ? 'Update location' : 'Share location'}
+
+          <label className="sr-only" htmlFor="radius">
+            Search radius
+          </label>
+          <select
+            id="radius"
+            value={radius}
+            onChange={(event) => setRadius(Number(event.target.value))}
+            className="rounded-2xl bg-ink-100 px-2.5 py-2 text-xs font-semibold text-ink-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          >
+            {RADIUS_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option} km
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={shareLocation}
+            disabled={locating}
+            className="grid h-10 w-10 place-items-center rounded-full bg-ink-900 text-white shadow-sm transition active:scale-95 disabled:opacity-60"
+            aria-label={position ? 'Update my location' : 'Share my location'}
+            title={position ? 'Update my location' : 'Share my location'}
+          >
+            {locating ? (
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+            ) : (
+              <LocateIcon />
+            )}
           </button>
         </div>
 
-        <label className="flex cursor-pointer items-center gap-3 text-sm font-medium text-slate-700">
-          <span>{user.isAvailable ? 'Available' : 'Offline'}</span>
-          <span className="relative inline-flex items-center">
-            <input type="checkbox" checked={user.isAvailable} onChange={toggleAvailable} className="peer sr-only" />
-            <span className="h-7 w-12 rounded-full bg-slate-300 transition peer-checked:bg-emerald-600" />
-            <span className="absolute left-1 h-5 w-5 rounded-full bg-white transition peer-checked:translate-x-5" />
-          </span>
-        </label>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-        <span className="pill bg-slate-100 text-slate-700">
-          {VEHICLES[user.vehicleType] || 'Motorbike'} · up to {user.carrierCapacityKg ?? 5} kg
-        </span>
-        {user.hasInsulatedBox ? (
-          <span className="pill bg-emerald-50 text-emerald-700">Insulated box</span>
-        ) : (
-          <span className="pill bg-amber-50 text-amber-700">No insulated box — food jobs are hidden</span>
+        {notice && (
+          <div className="pointer-events-auto mx-auto mt-2 max-w-md lg:ml-4 lg:mr-auto lg:max-w-xl">
+            <Notice tone="info">{notice}</Notice>
+          </div>
         )}
-        <span className="text-slate-500">Change this in your dashboard.</span>
       </div>
 
-      {notice && <Notice tone="info">{notice}</Notice>}
-      {error && <Notice tone="error">{error}</Notice>}
-      {!user.location && (
-        <Notice tone="warning">
-          Share your location to see jobs within {radius} km and sort them by distance.
-        </Notice>
-      )}
+      <div className="absolute inset-x-0 bottom-[4.25rem] z-30 md:bottom-0 lg:bottom-4 lg:left-auto lg:right-4 lg:top-24 lg:w-[25rem]">
+        <div className="sheet mx-auto flex max-h-[52dvh] w-full animate-sheet-up flex-col lg:h-full lg:max-h-none lg:rounded-3xl">
+          <div className="flex justify-center pt-2.5 lg:hidden">
+            <div className="h-1 w-10 rounded-full bg-ink-300/70" />
+          </div>
 
-      {loading ? (
-        <Loader label="Finding deliveries near you…" />
-      ) : jobs.length === 0 ? (
-        <EmptyState
-          icon="🛵"
-          title="No live jobs in range"
-          description="Try a wider radius, or leave this page open — new deliveries appear here automatically."
-        />
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {jobs.map((job) => (
-            <DeliveryCard key={job._id} job={job} onBid={setBidJob} />
-          ))}
+          <div className="flex items-start justify-between gap-3 px-4 pb-3 pt-3">
+            <div>
+              <h1 className="text-base font-bold tracking-tight text-ink-900">Nearby deliveries</h1>
+              <p className="mt-0.5 text-[11px] text-ink-500">
+                {VEHICLES[user.vehicleType] || 'Motorbike'} · carries up to {user.carrierCapacityKg ?? 5} kg
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-1">
+              <span className="rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700">
+                {jobs.length} live
+              </span>
+              <Link to="/wallet" className="text-[11px] font-semibold text-ink-500 hover:text-ink-900">
+                {money(wallet.balance, wallet.currency)} balance
+              </Link>
+            </div>
+          </div>
+
+          {error && (
+            <div className="px-4 pb-3">
+              <Notice tone="error">{error}</Notice>
+            </div>
+          )}
+
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
+            {loading ? (
+              <Loader label="Finding deliveries near you…" />
+            ) : jobs.length === 0 ? (
+              <EmptyState
+                icon="🛵"
+                title="No live jobs in range"
+                description="Widen the radius or leave this screen open — new deliveries appear automatically."
+              />
+            ) : (
+              jobs.map((job) => <DeliveryCard key={job._id} job={job} onBid={setBidJob} compact />)
+            )}
+          </div>
+
+          <div className="border-t border-ink-100 px-4 py-2.5 text-[11px] leading-relaxed text-ink-500">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-semibold text-ink-700">
+                {freeLeft > 0 ? `${freeLeft} free bids left` : `Bid fee ${money(fees?.bid ?? 0.5)}`}
+              </span>
+              <span>Unlock {money(fees?.unlock ?? 0.25)}</span>
+              <span>{Math.round((fees?.commissionRate ?? 0.12) * 100)}% commission on completion</span>
+            </div>
+            <p className="mt-1">
+              Exact addresses stay hidden until you unlock · food jobs need an insulated box
+              {user.hasInsulatedBox ? '' : ' (yours is off)'}.
+            </p>
+          </div>
         </div>
-      )}
+      </div>
 
       <BidModal
         job={bidJob}
         open={Boolean(bidJob)}
         onClose={() => setBidJob(null)}
-        onDone={(bid) => {
-          setJobs((current) =>
-            current.map((job) =>
-              job._id === bidJob?._id
-                ? { ...job, bidCount: job.bidCount + 1, myBid: { _id: bid._id, amount: bid.amount, status: 'pending' } }
-                : job
-            )
-          );
+        onDone={() => {
           load();
         }}
       />
-
-      <p className="text-center text-xs text-slate-500">
-        {(user.totalBids || 0) < (fees?.freeBids ?? 20)
-          ? `Free onboarding bids left: ${Math.max(0, (fees?.freeBids ?? 20) - (user.totalBids || 0))} · then ${money(fees?.bid ?? 0.5)} per bid`
-          : `Bid fee ${money(fees?.bid ?? 0.5)}`}{' '}
-        · Address unlock {money(fees?.unlock ?? 0.25)} · {Math.round((fees?.commissionRate ?? 0.12) * 100)}% commission on completion
-      </p>
     </div>
   );
 }

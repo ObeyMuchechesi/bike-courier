@@ -1,4 +1,5 @@
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import BottomNav from './BottomNav';
 import { useAuth } from '../context/AuthContext';
 import { initials, money } from '../lib/format';
 
@@ -28,14 +29,16 @@ const navFor = (role) => {
 export default function Layout() {
   const { user, wallet, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const links = navFor(user?.role);
+  const fullBleed = location.pathname === '/jobs';
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-ink-100">
+      <header className="sticky top-0 z-40 border-b border-ink-200/70 bg-white/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <Link to={user ? '/dashboard' : '/'} className="flex items-center gap-2.5">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600">
+            <span className="grid h-9 w-9 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-teal-600 shadow-sm">
               <svg viewBox="0 0 64 64" className="h-6 w-6" aria-hidden="true">
                 <circle cx="18" cy="46" r="8" fill="none" stroke="#fff" strokeWidth="5" />
                 <circle cx="46" cy="46" r="8" fill="none" stroke="#fff" strokeWidth="5" />
@@ -43,8 +46,8 @@ export default function Layout() {
                 <rect x="30" y="14" width="13" height="15" rx="3" fill="#fff" />
               </svg>
             </span>
-            <span className="text-lg font-extrabold tracking-tight text-slate-900">
-              Bike<span className="text-emerald-600">Courier</span>
+            <span className="text-lg font-extrabold tracking-tight text-ink-900">
+              Bike<span className="text-brand-600">Courier</span>
             </span>
           </Link>
 
@@ -54,10 +57,10 @@ export default function Layout() {
                 key={link.to}
                 to={link.to}
                 className={({ isActive }) =>
-                  `rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  `rounded-xl px-3 py-2 text-sm font-medium transition ${
                     isActive
-                      ? 'bg-slate-100 text-slate-900'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-ink-100 text-ink-900'
+                      : 'text-ink-600 hover:bg-ink-50 hover:text-ink-900'
                   }`
                 }
               >
@@ -67,10 +70,25 @@ export default function Layout() {
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {user?.role === 'rider' && (
+              <span
+                className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${
+                  user.isAvailable ? 'bg-brand-50 text-brand-700' : 'bg-ink-100 text-ink-500'
+                }`}
+                title={user.isAvailable ? 'Available for jobs' : 'Offline'}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    user.isAvailable ? 'bg-brand-500' : 'bg-ink-400'
+                  }`}
+                />
+                {user.isAvailable ? 'Online' : 'Offline'}
+              </span>
+            )}
             {user && user.role === 'rider' && (
               <Link
                 to="/wallet"
-                className="hidden rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 sm:inline"
+                className="rounded-full bg-ink-900 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-ink-700"
                 title="Wallet balance"
               >
                 {money(wallet.balance, wallet.currency)}
@@ -78,28 +96,28 @@ export default function Layout() {
             )}
             {user ? (
               <>
-                <div className="flex items-center gap-2">
-                  <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700">
+                <Link to="/dashboard" className="flex items-center gap-2">
+                  <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-100 text-xs font-bold text-brand-700">
                     {initials(user.name)}
                   </span>
-                  <div className="hidden leading-tight sm:block">
-                    <p className="text-sm font-semibold text-slate-900">{user.name}</p>
-                    <p className="text-xs capitalize text-slate-500">{user.role}</p>
+                  <div className="hidden leading-tight lg:block">
+                    <p className="text-sm font-semibold text-ink-900">{user.name}</p>
+                    <p className="text-xs capitalize text-ink-500">{user.role}</p>
                   </div>
-                </div>
+                </Link>
                 <button
                   onClick={() => {
                     logout();
                     navigate('/login');
                   }}
-                  className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  className="hidden rounded-xl px-2.5 py-1.5 text-sm font-medium text-ink-500 transition hover:bg-ink-100 hover:text-ink-900 md:inline-flex"
                 >
                   Sign out
                 </button>
               </>
             ) : (
               <>
-                <Link to="/login" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+                <Link to="/login" className="rounded-xl px-3 py-2 text-sm font-medium text-ink-600 hover:text-ink-900">
                   Sign in
                 </Link>
                 <Link to="/register" className="btn-primary">
@@ -109,36 +127,28 @@ export default function Layout() {
             )}
           </div>
         </div>
-
-        {links.length > 0 && (
-          <nav className="flex gap-1 overflow-x-auto border-t border-slate-200 px-4 py-2 md:hidden">
-            {links.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                className={({ isActive }) =>
-                  `whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium ${
-                    isActive ? 'bg-slate-100 text-slate-900' : 'text-slate-600'
-                  }`
-                }
-              >
-                {link.label}
-              </NavLink>
-            ))}
-          </nav>
-        )}
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <Outlet />
-      </main>
+      {fullBleed ? (
+        <main className="h-[calc(100dvh-4rem)] overflow-hidden">
+          <Outlet />
+        </main>
+      ) : (
+        <main className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 md:pb-12 lg:px-8">
+          <Outlet />
+        </main>
+      )}
 
-      <footer className="mt-12 border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <p>© {new Date().getFullYear()} BikeCourier. Deliveries, decided by bids.</p>
-          <p>Bikes only, 10 kg max · Riders pay for unlocks, first bids are free · Clients post free.</p>
-        </div>
-      </footer>
+      {!fullBleed && (
+        <footer className="mt-8 border-t border-ink-200 bg-white pb-24 md:pb-0">
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-sm text-ink-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+            <p>© {new Date().getFullYear()} BikeCourier. Deliveries, decided by bids.</p>
+            <p>Bikes only, 10 kg max · Riders pay for unlocks, first bids are free · Clients post free.</p>
+          </div>
+        </footer>
+      )}
+
+      <BottomNav />
     </div>
   );
 }

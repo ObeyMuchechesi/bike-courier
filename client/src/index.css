@@ -3,32 +3,35 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-ink-100 text-ink-900 antialiased;
   }
 }
 
 @layer components {
   .card {
-    @apply rounded-2xl bg-white shadow-sm ring-1 ring-slate-200;
+    @apply rounded-3xl bg-white shadow-card ring-1 ring-ink-900/[0.04];
   }
   .label {
-    @apply mb-1.5 block text-sm font-medium text-slate-700;
+    @apply mb-1.5 block text-sm font-medium text-ink-700;
   }
   .input {
-    @apply w-full rounded-xl border-0 bg-white px-3.5 py-2.5 text-slate-900 ring-1 ring-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600;
+    @apply w-full rounded-2xl border-0 bg-white px-4 py-3 text-ink-900 ring-1 ring-ink-200 placeholder:text-ink-400 focus:outline-none focus:ring-2 focus:ring-brand-500;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition active:scale-[.99] disabled:pointer-events-none disabled:opacity-60;
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold transition active:scale-[.98] disabled:pointer-events-none disabled:opacity-60;
   }
   .btn-primary {
-    @apply btn bg-emerald-600 text-white hover:bg-emerald-700;
+    @apply btn bg-brand-600 text-white shadow-sm hover:bg-brand-700;
   }
   .btn-ghost {
-    @apply btn bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50;
+    @apply btn bg-white text-ink-700 ring-1 ring-ink-200 hover:bg-ink-50;
   }
   .btn-dark {
-    @apply btn bg-slate-900 text-white hover:bg-slate-800;
+    @apply btn bg-ink-900 text-white hover:bg-ink-700;
   }
   .btn-danger {
     @apply btn bg-rose-600 text-white hover:bg-rose-700;
@@ -37,6 +40,23 @@
     @apply inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold;
   }
   .table-head {
-    @apply text-left text-xs font-semibold uppercase tracking-wide text-slate-500;
+    @apply text-left text-xs font-semibold uppercase tracking-wide text-ink-500;
   }
+  .sheet {
+    @apply rounded-t-3xl bg-white shadow-sheet;
+  }
+}
+
+/* Leaflet sits behind floating app chrome; keep its own controls out of the way. */
+.leaflet-container {
+  font: inherit;
+  background: #e6ecf1;
+}
+.leaflet-control-attribution {
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.75) !important;
+}
+.map-pin {
+  background: transparent;
+  border: 0;
 }

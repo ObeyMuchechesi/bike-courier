@@ -4,25 +4,13 @@ import { api, errorMessage } from '../api/client';
 import BidModal from '../components/BidModal';
 import DeliveryCard from '../components/DeliveryCard';
 import RiderCapability from '../components/RiderCapability';
+import WalletCard from '../components/WalletCard';
 import { Badge, EmptyState, Loader, Notice, PageHeader, StatCard } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { bidStatusLabel, date, money, statusLabel, statusTone, timeLeft } from '../lib/format';
 
 function RiderWalletCard() {
-  const { wallet, fees } = useAuth();
-  return (
-    <div className="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-900 p-6 text-white shadow-lg">
-      <p className="text-xs uppercase tracking-widest text-emerald-200">Wallet balance</p>
-      <p className="mt-2 text-4xl font-extrabold">{money(wallet.balance, wallet.currency)}</p>
-      <p className="mt-2 text-xs text-emerald-100/80">
-        Bid fee {money(fees?.bid ?? 0.5)} · Address unlock {money(fees?.unlock ?? 0.25)} ·{' '}
-        {Math.round((fees?.commissionRate ?? 0.12) * 100)}% commission on completion
-      </p>
-      <Link to="/wallet" className="mt-5 inline-flex rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold hover:bg-emerald-400">
-        Top up wallet
-      </Link>
-    </div>
-  );
+  return <WalletCard className="h-full" />;
 }
 
 function AvailabilityCard() {

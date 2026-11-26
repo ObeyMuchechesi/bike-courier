@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, errorMessage, isInsufficientFunds } from '../api/client';
 import BidModal from '../components/BidModal';
 import DeliveryPhoto from '../components/DeliveryPhoto';
-import LiveMap from '../components/LiveMap';
 import PhotoCapture from '../components/PhotoCapture';
 import { Badge, Loader, Notice, StatCard } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
@@ -25,6 +24,8 @@ const routeQuery = (stop) =>
   stop?.coordinates?.length === 2
     ? `https://www.google.com/maps/dir/?api=1&destination=${stop.coordinates[1]},${stop.coordinates[0]}`
     : null;
+
+const MapCanvas = lazy(() => import('../components/MapCanvas'));
 
 const steps = ['bidding', 'assigned', 'picked_up', 'in_transit', 'delivered'];
 const LIVE = ['assigned', 'picked_up', 'in_transit'];
@@ -220,6 +221,29 @@ export default function DeliveryDetail() {
   const riderPhone = delivery.assignedRider?.phone;
   const showTracking = delivery.tracking && ['picked_up', 'in_transit'].includes(delivery.status);
 
+  const mapMarkers = [];
+  if (delivery.unlocked && delivery.pickup?.coordinates?.length === 2) {
+    mapMarkers.push({
+      id: 'pickup',
+      lng: delivery.pickup.coordinates[0],
+      lat: delivery.pickup.coordinates[1],
+      tone: 'brand',
+      label: 'P',
+    });
+  }
+  if (delivery.unlocked && delivery.dropoff?.coordinates?.length === 2) {
+    mapMarkers.push({
+      id: 'dropoff',
+      lng: delivery.dropoff.coordinates[0],
+      lat: delivery.dropoff.coordinates[1],
+      tone: 'ink',
+      label: 'D',
+    });
+  }
+  if (showTracking) {
+    mapMarkers.push({ id: 'rider', lat: delivery.tracking.lat, lng: delivery.tracking.lng, tone: 'rose', label: 'R' });
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -348,15 +372,42 @@ export default function DeliveryDetail() {
               </div>
             )}
 
-            {showTracking && (
+            {mapMarkers.length > 0 && (
               <div className="mt-5">
                 <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">Live location</h3>
+                  <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                    {showTracking ? 'Live location' : 'Route'}
+                  </h3>
                   <span className="text-xs text-slate-500">
-                    {delivery.tracking.at ? `Updated ${relativeTime(delivery.tracking.at)}` : ''}
+                    {showTracking && delivery.tracking.at ? `Rider updated ${relativeTime(delivery.tracking.at)}` : ''}
                   </span>
                 </div>
-                <LiveMap lat={delivery.tracking.lat} lng={delivery.tracking.lng} label="Rider's last ping" />
+                <div className="overflow-hidden rounded-2xl ring-1 ring-slate-200">
+                  <Suspense fallback={<div className="h-[240px] w-full bg-slate-100" />}>
+                    <MapCanvas markers={mapMarkers} height={240} zoom={14} />
+                  </Suspense>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-brand-500" /> Pickup
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-ink-900" /> Drop-off
+                  </span>
+                  {showTracking && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-rose-500" /> Rider
+                    </span>
+                  )}
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${mapMarkers[0].lat}&mlon=${mapMarkers[0].lng}#map=16/${mapMarkers[0].lat}/${mapMarkers[0].lng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ml-auto font-semibold text-brand-700 hover:underline"
+                  >
+                    Open larger map
+                  </a>
+                </div>
               </div>
             )}
 
@@ -436,41 +487,80 @@ export default function DeliveryDetail() {
         </div>
 
         <div className="space-y-5">
-          {isClient && delivery.otp && (
-            <div className="card border-2 border-emerald-200 bg-emerald-50/60 p-6 text-center">
-              <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700">Handover code</p>
-              <p className="mt-2 font-mono text-4xl font-extrabold tracking-[0.4em] text-emerald-900">
-                {delivery.otp}
-              </p>
-              <p className="mt-2 text-xs text-emerald-800">
-                Give this to your rider at drop-off. It confirms the parcel reached you.
-              </p>
-            </div>
-          )}
+          <div className="card overflow-hidden">
+            {delivery.assignedRider && (
+              <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
+                <span className="grid h-11 w-11 place-items-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">
+                  {delivery.assignedRider.name?.charAt(0) || '?'}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-slate-900">{delivery.assignedRider.name}</p>
+                  <p className="text-xs text-slate-500">
+                    ★ {delivery.assignedRider.rating?.toFixed(1) || '5.0'}
+                    {delivery.assignedRider.vehicleType ? ` · ${VEHICLES[delivery.assignedRider.vehicleType]}` : ''}
+                    {delivery.assignedRider.totalDeliveries != null
+                      ? ` · ${delivery.assignedRider.totalDeliveries} deliveries`
+                      : ''}
+                  </p>
+                </div>
+                {delivery.finalAmount ? (
+                  <p className="text-lg font-extrabold text-slate-900">{money(delivery.finalAmount)}</p>
+                ) : null}
+              </div>
+            )}
 
-          <div className="card p-6">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">Progress</h2>
-            <ol className="mt-4 space-y-3">
-              {steps.map((step, index) => {
-                const done = stepIndex >= index && delivery.status !== 'cancelled';
-                const current = delivery.status === step;
-                return (
-                  <li key={step} className="flex items-center gap-3">
-                    <span
-                      className={`grid h-6 w-6 place-items-center rounded-full text-xs font-bold ${
-                        done ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-400'
-                      }`}
-                    >
-                      {done ? '✓' : index + 1}
-                    </span>
-                    <span className={`text-sm ${current ? 'font-semibold text-slate-900' : 'text-slate-600'}`}>
-                      {statusLabel[step]}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-            {delivery.status === 'cancelled' && <Notice tone="error">This delivery was cancelled.</Notice>}
+            <div className="p-5">
+              <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">Delivery progress</h2>
+              <ol className="mt-4">
+                {steps.map((step, index) => {
+                  const done = stepIndex >= index && delivery.status !== 'cancelled';
+                  const current = delivery.status === step;
+                  return (
+                    <li key={step} className="relative flex gap-3 pb-4 last:pb-0">
+                      {index < steps.length - 1 && (
+                        <span
+                          className={`absolute left-[11px] top-6 h-full w-0.5 ${
+                            stepIndex > index && delivery.status !== 'cancelled' ? 'bg-brand-500' : 'bg-slate-200'
+                          }`}
+                        />
+                      )}
+                      <span
+                        className={`relative z-10 grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ${
+                          done ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-400'
+                        }`}
+                      >
+                        {done ? '✓' : index + 1}
+                      </span>
+                      <span
+                        className={`text-sm leading-6 ${
+                          current ? 'font-semibold text-slate-900' : 'text-slate-600'
+                        }`}
+                      >
+                        {statusLabel[step]}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {isClient && delivery.otp && (
+                <div className="mt-5 rounded-2xl bg-ink-900 p-4 text-center">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-brand-200">Handover code</p>
+                  <p className="mt-1 font-mono text-3xl font-extrabold tracking-[0.35em] text-white">
+                    {delivery.otp}
+                  </p>
+                  <p className="mt-1 text-[11px] text-white/70">
+                    Give this to your rider at drop-off. It confirms the parcel reached you.
+                  </p>
+                </div>
+              )}
+
+              {delivery.status === 'cancelled' && (
+                <div className="mt-4">
+                  <Notice tone="error">This delivery was cancelled.</Notice>
+                </div>
+              )}
+            </div>
           </div>
 
           {(clientPhone || riderPhone || delivery.assignedRider) && (

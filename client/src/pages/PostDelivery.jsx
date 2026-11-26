@@ -54,6 +54,15 @@ export default function PostDelivery() {
 
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
 
+  const nudgeBudget = (delta) => {
+    const base =
+      form.offeredAmount === ''
+        ? Number(quote?.suggested?.recommended ?? 5)
+        : Number(form.offeredAmount) || 0;
+    const next = Math.min(100, Math.max(0.5, Math.round((base + delta) * 100) / 100));
+    set({ offeredAmount: String(next) });
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     setError('');
@@ -280,20 +289,56 @@ export default function PostDelivery() {
           <h2 className="text-base font-bold text-slate-900">Pricing & timing</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="label" htmlFor="budget">
-                Budget (optional)
-              </label>
-              <input
-                id="budget"
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.offeredAmount}
-                onChange={(event) => set({ offeredAmount: event.target.value })}
-                className="input"
-                placeholder="5.00"
-              />
-              <p className="mt-1 text-xs text-slate-500">Leave blank to let riders pitch freely.</p>
+              <span className="label">Your budget (optional)</span>
+              <div className="rounded-3xl bg-slate-100 p-3 text-center">
+                <div className="flex items-center justify-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => nudgeBudget(-0.5)}
+                    className="grid h-11 w-11 place-items-center rounded-full bg-white text-xl font-bold text-slate-900 shadow-card transition active:scale-95"
+                    aria-label="Lower budget"
+                  >
+                    −
+                  </button>
+                  <div className="min-w-[5.5rem]">
+                    <p className="text-2xl font-extrabold tracking-tight text-slate-900">
+                      {form.offeredAmount === '' ? 'Open' : money(Number(form.offeredAmount) || 0)}
+                    </p>
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      {form.offeredAmount === '' ? 'riders pitch' : 'USD'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => nudgeBudget(0.5)}
+                    className="grid h-11 w-11 place-items-center rounded-full bg-white text-xl font-bold text-slate-900 shadow-card transition active:scale-95"
+                    aria-label="Raise budget"
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="mt-2 flex items-center justify-center gap-3">
+                  {quote && (
+                    <button
+                      type="button"
+                      onClick={() => set({ offeredAmount: String(quote.suggested.recommended) })}
+                      className="text-[11px] font-semibold text-brand-700 hover:underline"
+                    >
+                      Suggested {money(quote.suggested.recommended)}
+                    </button>
+                  )}
+                  {form.offeredAmount !== '' && (
+                    <button
+                      type="button"
+                      onClick={() => set({ offeredAmount: '' })}
+                      className="text-[11px] font-semibold text-slate-500 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">Leave it open to let riders pitch freely.</p>
             </div>
             <div>
               <label className="label" htmlFor="window">
