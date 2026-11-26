@@ -79,6 +79,13 @@ const deliveryRequestSchema = new mongoose.Schema(
       ),
       default: undefined,
     },
+    clientRating: {
+      type: new mongoose.Schema(
+        { score: { type: Number, min: 1, max: 5 }, comment: { type: String, maxlength: 300 }, ratedAt: Date },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     commissionCharged: { type: Number, default: 0 },
     deliveredAt: Date,
     cancelledAt: Date,
@@ -181,6 +188,13 @@ deliveryRequestSchema.methods.toPublic = function toPublic({ unlocked = false, v
     tracking: showTracking ? { lat: coords[1], lng: coords[0], at: this.lastRiderLocation.at || null } : null,
     rating: this.rating?.score
       ? { score: this.rating.score, comment: this.rating.comment || '', ratedAt: this.rating.ratedAt }
+      : null,
+    clientRating: this.clientRating?.score
+      ? {
+          score: this.clientRating.score,
+          comment: this.clientRating.comment || '',
+          ratedAt: this.clientRating.ratedAt,
+        }
       : null,
     commissionCharged: isOwner || isAssigned ? this.commissionCharged || 0 : undefined,
     deliveredAt: this.deliveredAt || null,

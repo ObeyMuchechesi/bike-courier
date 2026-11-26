@@ -1,19 +1,20 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import BottomNav from './BottomNav';
 import { useAuth } from '../context/AuthContext';
-import { initials, money } from '../lib/format';
+import { homeFor, initials, money } from '../lib/format';
 
 const navFor = (role) => {
   if (role === 'client') {
     return [
-      { to: '/dashboard', label: 'Dashboard' },
+      { to: '/client', label: 'Dashboard' },
       { to: '/deliveries/new', label: 'Post a delivery' },
     ];
   }
   if (role === 'rider') {
     return [
-      { to: '/dashboard', label: 'Dashboard' },
+      { to: '/rider', label: 'Dashboard' },
       { to: '/jobs', label: 'Job feed' },
+      { to: '/earnings', label: 'Earnings' },
       { to: '/wallet', label: 'Wallet' },
     ];
   }
@@ -37,7 +38,7 @@ export default function Layout() {
     <div className="min-h-screen bg-ink-100">
       <header className="sticky top-0 z-40 border-b border-ink-200/70 bg-white/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <Link to={user ? '/dashboard' : '/'} className="flex items-center gap-2.5">
+          <Link to={user ? homeFor(user.role) : '/'} className="flex items-center gap-2.5">
             <span className="grid h-9 w-9 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-teal-600 shadow-sm">
               <svg viewBox="0 0 64 64" className="h-6 w-6" aria-hidden="true">
                 <circle cx="18" cy="46" r="8" fill="none" stroke="#fff" strokeWidth="5" />
@@ -96,7 +97,7 @@ export default function Layout() {
             )}
             {user ? (
               <>
-                <Link to="/dashboard" className="flex items-center gap-2">
+                <Link to={homeFor(user.role)} className="flex items-center gap-2">
                   <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-100 text-xs font-bold text-brand-700">
                     {initials(user.name)}
                   </span>

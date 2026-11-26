@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import BidModal from '../components/BidModal';
 import DeliveryCard from '../components/DeliveryCard';
+import ReturnTripToggle from '../components/ReturnTripToggle';
 import RiderCapability from '../components/RiderCapability';
 import WalletCard from '../components/WalletCard';
 import { Badge, EmptyState, Loader, Notice, PageHeader, StatCard } from '../components/ui';
@@ -241,6 +242,7 @@ export default function Dashboard() {
         <RiderWalletCard />
         <div className="space-y-4 lg:col-span-2">
           <AvailabilityCard />
+          <ReturnTripToggle />
           <RiderCapability />
         </div>
       </div>

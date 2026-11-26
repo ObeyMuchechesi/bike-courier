@@ -8,6 +8,7 @@ import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import PostDelivery from './pages/PostDelivery';
 import RiderJobs from './pages/RiderJobs';
+import RiderEarnings from './pages/RiderEarnings';
 import DeliveryDetail from './pages/DeliveryDetail';
 import Wallet from './pages/Wallet';
 import Admin from './pages/Admin';
@@ -38,6 +39,30 @@ export default function App() {
           }
         />
         <Route
+          path="/rider"
+          element={
+            <Protected roles={['rider']}>
+              <Dashboard />
+            </Protected>
+          }
+        />
+        <Route
+          path="/client"
+          element={
+            <Protected roles={['client']}>
+              <Dashboard />
+            </Protected>
+          }
+        />
+        <Route
+          path="/earnings"
+          element={
+            <Protected roles={['rider']}>
+              <RiderEarnings />
+            </Protected>
+          }
+        />
+        <Route
           path="/deliveries/new"
           element={
             <Protected roles={['client']}>
@@ -57,6 +82,30 @@ export default function App() {
           path="/deliveries/:id"
           element={
             <Protected>
+              <DeliveryDetail />
+            </Protected>
+          }
+        />
+        <Route
+          path="/bids/:id"
+          element={
+            <Protected roles={['client']}>
+              <DeliveryDetail />
+            </Protected>
+          }
+        />
+        <Route
+          path="/track/:id"
+          element={
+            <Protected roles={['client']}>
+              <DeliveryDetail />
+            </Protected>
+          }
+        />
+        <Route
+          path="/active/:id"
+          element={
+            <Protected roles={['rider']}>
               <DeliveryDetail />
             </Protected>
           }

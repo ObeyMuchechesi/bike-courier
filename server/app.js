@@ -57,6 +57,7 @@ app.use('/api/geo', require('./routes/geo'));
 app.use('/api/deliveries', require('./routes/deliveries'));
 app.use('/api/media', require('./routes/media'));
 app.use('/api/wallet', require('./routes/wallet'));
+app.use('/api/safety', require('./routes/safety'));
 app.use('/api/admin', require('./routes/admin'));
 
 app.use(require('./middleware/error').notFound);

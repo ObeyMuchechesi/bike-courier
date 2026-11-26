@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import { Badge, Loader, Modal, Notice, PageHeader, StatCard } from '../components/ui';
-import { date, money, statusLabel, statusTone } from '../lib/format';
+import { date, dateTime, money, statusLabel, statusTone } from '../lib/format';
 
 export default function Admin() {
   const [tab, setTab] = useState('users');
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
+  const [sos, setSos] = useState([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -21,14 +22,16 @@ export default function Admin() {
   const load = useCallback(async () => {
     try {
       setError('');
-      const [statsRes, usersRes, deliveriesRes] = await Promise.all([
+      const [statsRes, usersRes, deliveriesRes, sosRes] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/admin/users'),
         api.get('/admin/deliveries'),
+        api.get('/safety/sos'),
       ]);
       setStats(statsRes.data);
       setUsers(usersRes.data.users || []);
       setDeliveries(deliveriesRes.data.deliveries || []);
+      setSos(sosRes.data.events || []);
     } catch (err) {
       setError(errorMessage(err, 'Could not load the console.'));
     } finally {
@@ -73,8 +76,22 @@ export default function Admin() {
     }
   };
 
-  const cancelDelivery = async (job) => {
-    if (!window.confirm(`Cancel “${job.title}”?`)) return;
+  const toggleSos = async (event) => {
+    setBusyId(event._id);
+    setError('');
+    try {
+      await api.patch(`/safety/sos/${event._id}`, {
+        status: event.status === 'open' ? 'handled' : 'open',
+      });
+      await load();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not update that SOS.'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const cancelDelivery = async (job) => {    if (!window.confirm(`Cancel “${job.title}”?`)) return;
     setBusyId(job._id);
     try {
       await api.post(`/admin/deliveries/${job._id}/cancel`);
@@ -141,6 +158,15 @@ export default function Admin() {
           }`}
         >
           Deliveries ({deliveries.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('sos')}
+          className={`rounded-xl px-4 py-2 text-sm font-semibold ${
+            tab === 'sos' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-300'
+          }`}
+        >
+          SOS ({sos.filter((event) => event.status === 'open').length})
         </button>
       </div>
 
@@ -217,7 +243,7 @@ export default function Admin() {
             </table>
           </div>
         </div>
-      ) : (
+      ) : tab === 'deliveries' ? (
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
@@ -272,6 +298,60 @@ export default function Admin() {
               </tbody>
             </table>
           </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {sos.length === 0 && (
+            <div className="card p-6 text-sm text-slate-600">No safety alerts have been raised.</div>
+          )}
+          {sos.map((event) => (
+            <div key={event._id} className="card p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900">{event.rider?.name || 'Rider'}</p>
+                  <p className="text-xs text-slate-500">
+                    {event.rider?.phone || 'No phone'} · {dateTime(event.at)}
+                  </p>
+                  {event.delivery && (
+                    <p className="mt-1 text-sm text-slate-700">
+                      {event.delivery.title} · {statusLabel[event.delivery.status] || event.delivery.status}
+                    </p>
+                  )}
+                  {event.note && <p className="mt-1 text-sm text-slate-600">“{event.note}”</p>}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge tone={event.status === 'open' ? 'rose' : 'emerald'}>{event.status}</Badge>
+                  <button
+                    type="button"
+                    onClick={() => toggleSos(event)}
+                    disabled={busyId === event._id}
+                    className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50"
+                  >
+                    {event.status === 'open' ? 'Mark handled' : 'Reopen'}
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
+                {event.location ? (
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${event.location.lat}&mlon=${event.location.lng}#map=17/${event.location.lat}/${event.location.lng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-emerald-700 hover:underline"
+                  >
+                    Open last location
+                  </a>
+                ) : (
+                  <span className="text-slate-500">No location shared</span>
+                )}
+                {event.rider?.phone && (
+                  <a href={`tel:${event.rider.phone}`} className="font-semibold text-emerald-700 hover:underline">
+                    Call rider
+                  </a>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

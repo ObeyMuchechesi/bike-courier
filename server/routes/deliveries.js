@@ -17,6 +17,7 @@ const router = express.Router();
 
 const MAX_WEIGHT_KG = DeliveryRequest.MAX_WEIGHT_KG;
 const MAX_PHOTO_BYTES = 400 * 1024;
+const RETURN_TRIP_KM = 3;
 
 const fail = (status, code, message) => {
   const error = new Error(message);
@@ -186,10 +187,43 @@ router.get('/nearby', auth('rider'), async (req, res, next) => {
         }
       : {};
 
-    const jobs = await DeliveryRequest.find({ $and: [live, near, ...capable] })
-      .populate('client', 'name rating phone')
-      .sort(point ? undefined : { createdAt: -1 })
-      .limit(60);
+    const base = { $and: [live, ...capable] };
+
+    // Return-trip matching: while a delivery is in hand, also show pickups near its drop-off.
+    const active = rider.returnTripEnabled
+      ? await DeliveryRequest.findOne({
+          assignedRider: rider._id,
+          status: { $in: ['assigned', 'picked_up', 'in_transit'] },
+        })
+          .sort({ updatedAt: -1 })
+          .select('title dropoff')
+      : null;
+
+    let jobs = point
+      ? await DeliveryRequest.find({ ...base, ...near })
+          .populate('client', 'name rating phone')
+          .limit(60)
+      : await DeliveryRequest.find(base)
+          .populate('client', 'name rating phone')
+          .sort({ createdAt: -1 })
+          .limit(60);
+
+    if (active?.dropoff?.coordinates?.length === 2) {
+      const seen = new Set(jobs.map((job) => String(job._id)));
+      const extras = await DeliveryRequest.find({
+        ...base,
+        _id: { $nin: [...seen] },
+        'pickup.coordinates': {
+          $near: {
+            $geometry: { type: 'Point', coordinates: active.dropoff.coordinates },
+            $maxDistance: RETURN_TRIP_KM * 1000,
+          },
+        },
+      })
+        .populate('client', 'name rating phone')
+        .limit(20);
+      jobs = jobs.concat(extras.filter((job) => !seen.has(String(job._id))));
+    }
 
     const ids = jobs.map((job) => job._id);
     const [unlocked, myBids] = await Promise.all([
@@ -204,12 +238,35 @@ router.get('/nearby', auth('rider'), async (req, res, next) => {
       radiusKm: radius,
       located: Boolean(point),
       capability: { capacityKg: capacity, hasInsulatedBox: Boolean(rider.hasInsulatedBox) },
+      returnTrip: {
+        enabled: Boolean(rider.returnTripEnabled),
+        detourKm: RETURN_TRIP_KM,
+        activeDelivery: active
+          ? { _id: active._id, title: active.title, area: DeliveryRequest.areaOf(active.dropoff.address) }
+          : null,
+      },
       deliveries: jobs.map((job) => ({
         ...job.toPublic({ unlocked: unlocked.has(String(job._id)), viewer: rider }),
         distanceFromRiderKm: point ? geo.haversineKm(point, job.pickup.coordinates) : null,
         myBid: bidView(bidByJob.get(String(job._id))),
       })),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// The delivery the rider is working on right now (for the "continue delivery" card).
+router.get('/active/mine', auth('rider'), async (req, res, next) => {
+  try {
+    const job = await DeliveryRequest.findOne({
+      assignedRider: req.user._id,
+      status: { $in: ['assigned', 'picked_up', 'in_transit'] },
+    })
+      .sort({ updatedAt: -1 })
+      .populate('client', 'name rating phone');
+
+    res.json({ delivery: job ? job.toPublic({ viewer: req.user }) : null });
   } catch (err) {
     next(err);
   }
@@ -671,33 +728,38 @@ router.post('/:id/photos', auth(), async (req, res, next) => {
   }
 });
 
-// Client rates the rider once the delivery is done.
-router.post('/:id/rate', auth('client'), async (req, res, next) => {
+// Two-way rating once the delivery is done: the client rates the rider, the rider rates the client.
+router.post('/:id/rate', auth('client', 'rider'), async (req, res, next) => {
   try {
-    const score = Number(req.body.score);
+    const score = Number(req.body.score ?? req.body.stars);
     if (!Number.isInteger(score) || score < 1 || score > 5) {
       throw fail(400, 'BAD_SCORE', 'Pick a rating from 1 to 5 stars.');
     }
 
-    const job = await DeliveryRequest.findOne({ _id: req.params.id, client: req.user._id });
+    const isRider = req.user.role === 'rider';
+    const job = await DeliveryRequest.findOne({
+      _id: req.params.id,
+      ...(isRider ? { assignedRider: req.user._id } : { client: req.user._id }),
+    });
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
     if (job.status !== 'delivered') throw fail(409, 'NOT_DELIVERED', 'You can rate once the delivery is complete.');
-    if (job.rating?.score) throw fail(409, 'ALREADY_RATED', 'You already rated this delivery.');
 
-    job.rating = {
-      score,
-      comment: String(req.body.comment || '').trim().slice(0, 300),
-      ratedAt: new Date(),
-    };
+    const field = isRider ? 'clientRating' : 'rating';
+    if (job[field]?.score) throw fail(409, 'ALREADY_RATED', 'You already rated this delivery.');
+
+    const comment = String(req.body.comment || '').trim().slice(0, 300);
+    job[field] = { score, comment, ratedAt: new Date() };
     await job.save();
 
-    if (job.assignedRider) {
-      const rider = await User.findById(job.assignedRider).select('rating ratingCount');
-      if (rider) {
-        const count = (rider.ratingCount || 0) + 1;
-        rider.rating = Math.round((((rider.rating ?? 5) * (rider.ratingCount || 0)) + score) / count * 100) / 100;
-        rider.ratingCount = count;
-        await rider.save();
+    const targetId = isRider ? job.client : job.assignedRider;
+    if (targetId) {
+      const target = await User.findById(targetId).select('rating ratingCount');
+      if (target) {
+        const count = (target.ratingCount || 0) + 1;
+        target.rating =
+          Math.round((((target.rating ?? 5) * (target.ratingCount || 0) + score) / count) * 100) / 100;
+        target.ratingCount = count;
+        await target.save();
       }
     }
 

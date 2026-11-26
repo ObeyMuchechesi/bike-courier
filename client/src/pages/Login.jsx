@@ -15,8 +15,8 @@ export default function Login() {
     setBusy(true);
     setError('');
     try {
-      await login(form.email, form.password);
-      navigate('/dashboard');
+      const account = await login(form.email, form.password);
+      navigate(account?.role === 'rider' ? '/rider' : account?.role === 'client' ? '/client' : '/dashboard');
     } catch (err) {
       setError(errorMessage(err, 'Could not sign in.'));
     } finally {

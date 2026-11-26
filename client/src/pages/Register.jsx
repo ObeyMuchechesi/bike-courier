@@ -44,7 +44,7 @@ export default function Register() {
     setError('');
     try {
       await register(form);
-      navigate(form.role === 'rider' ? '/jobs' : '/dashboard');
+      navigate(form.role === 'rider' ? '/rider' : '/client');
     } catch (err) {
       setError(errorMessage(err, 'Could not create the account.'));
     } finally {

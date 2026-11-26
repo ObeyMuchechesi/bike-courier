@@ -173,6 +173,61 @@ const run = async () => {
   check('agreed fare recorded', accepted.data?.delivery?.finalAmount === 4, accepted.data?.delivery?.finalAmount);
   check('client receives a 4-digit handover code', /^\d{4}$/.test(accepted.data?.delivery?.otp || ''), accepted.data?.delivery?.otp);
 
+  const activeMine = await req('/deliveries/active/mine', { token: rider.data.token });
+  check('rider sees the delivery in hand', activeMine.data?.delivery?._id === job._id, activeMine.data?.delivery?._id);
+
+  const sos = await req('/safety/sos', {
+    method: 'POST',
+    token: rider.data.token,
+    body: { deliveryId: job._id, note: 'Test SOS' },
+  });
+  check(
+    'rider can raise an SOS on an active delivery',
+    sos.status === 201 && String(sos.data?.sos?.delivery) === job._id,
+    sos.data
+  );
+
+  const returnJob = await req('/deliveries', {
+    method: 'POST',
+    token: client.data.token,
+    body: {
+      title: 'Return trip near Avondale',
+      parcelCategory: 'document',
+      weightKg: 1,
+      pickup: stop('Avondale corner shop, Harare, Zimbabwe', -17.801, 31.039),
+      dropoff: stop('Mount Pleasant, Harare, Zimbabwe', -17.757, 31.047),
+    },
+  });
+  const returnJobId = returnJob.data?.delivery?._id;
+
+  const tightBefore = await req('/deliveries/nearby?lat=-17.83&lng=31.05&radiusKm=1', {
+    token: rider.data.token,
+  });
+  check(
+    'return-trip jobs stay hidden until the rider opts in',
+    tightBefore.data?.returnTrip?.enabled === false &&
+      !tightBefore.data?.deliveries?.some((row) => row._id === returnJobId),
+    tightBefore.data?.returnTrip
+  );
+
+  const optedIn = await req('/auth/me', {
+    method: 'PATCH',
+    token: rider.data.token,
+    body: { returnTripEnabled: true },
+  });
+  check('rider can opt into return trips', optedIn.data?.user?.returnTripEnabled === true, optedIn.data?.user);
+
+  const tightAfter = await req('/deliveries/nearby?lat=-17.83&lng=31.05&radiusKm=1', {
+    token: rider.data.token,
+  });
+  check(
+    'return trip surfaces jobs near the drop-off',
+    tightAfter.data?.returnTrip?.enabled === true &&
+      tightAfter.data?.returnTrip?.activeDelivery?._id === job._id &&
+      tightAfter.data?.deliveries?.some((row) => row._id === returnJobId),
+    tightAfter.data?.returnTrip
+  );
+
   const picked = await req(`/deliveries/${job._id}/status`, {
     method: 'POST',
     token: rider.data.token,
@@ -240,6 +295,28 @@ const run = async () => {
 
   const me = await req('/auth/me', { token: rider.data.token });
   check('rider rating count updated', me.data?.user?.ratingCount === 1, me.data?.user?.ratingCount);
+
+  const riderRate = await req(`/deliveries/${job._id}/rate`, {
+    method: 'POST',
+    token: rider.data.token,
+    body: { score: 5, comment: 'Easy handover' },
+  });
+  check(
+    'rider rates the client after delivery',
+    riderRate.data?.delivery?.clientRating?.score === 5,
+    riderRate.data?.delivery?.clientRating
+  );
+
+  const clientMe = await req('/auth/me', { token: client.data.token });
+  check('client rating updated from the rider', clientMe.data?.user?.ratingCount === 1, clientMe.data?.user?.ratingCount);
+
+  const summary = await req('/wallet/summary', { token: rider.data.token });
+  check(
+    'earnings summary nets commission out of the completed fare',
+    summary.data?.today?.trips >= 1 && summary.data?.week?.earnings === 3.52,
+    summary.data?.week
+  );
+  check('earnings summary returns recent trips', summary.data?.recent?.[0]?.amount === 3.52, summary.data?.recent?.[0]);
 
   const wallet = await req('/wallet', { token: rider.data.token });
   const types = (wallet.data?.transactions || []).map((tx) => tx.type);

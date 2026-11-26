@@ -128,7 +128,7 @@ router.get('/me', auth(), async (req, res, next) => {
 
 router.patch('/me', auth(), async (req, res, next) => {
   try {
-    const { name, phone, vehicleType, carrierCapacityKg, hasInsulatedBox, hasPhoneMount, isAvailable, location } =
+    const { name, phone, vehicleType, carrierCapacityKg, hasInsulatedBox, hasPhoneMount, isAvailable, returnTripEnabled, location } =
       req.body || {};
     const user = req.user;
 
@@ -150,6 +150,9 @@ router.patch('/me', auth(), async (req, res, next) => {
     if (hasInsulatedBox !== undefined && user.role === 'rider') user.hasInsulatedBox = Boolean(hasInsulatedBox);
     if (hasPhoneMount !== undefined && user.role === 'rider') user.hasPhoneMount = Boolean(hasPhoneMount);
     if (isAvailable !== undefined && user.role === 'rider') user.isAvailable = Boolean(isAvailable);
+    if (returnTripEnabled !== undefined && user.role === 'rider') {
+      user.returnTripEnabled = Boolean(returnTripEnabled);
+    }
     if (location && location.lat !== undefined && location.lng !== undefined) {
       const lat = Number(location.lat);
       const lng = Number(location.lng);

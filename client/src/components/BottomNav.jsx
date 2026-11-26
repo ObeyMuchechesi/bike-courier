@@ -1,5 +1,6 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { homeFor } from '../lib/format';
 
 const Icon = ({ path, filled }) => (
   <svg
@@ -21,20 +22,22 @@ const ICONS = {
   post: 'M12 5v14M5 12h14',
   jobs: 'M3 7h18M6 7V5h12v2M5 7v12h14V7M9 11h6',
   wallet: 'M3 7h15a3 3 0 0 1 3 3v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 0V6a2 2 0 0 1 2-2h11M16 13h2',
+  earnings: 'M4 20V10m5 10V4m5 16v-7m5 7V7',
   console: 'M4 5h16v14H4zM8 9l3 3-3 3M13 15h4',
 };
 
 const tabsFor = (role) => {
   if (role === 'rider') {
     return [
-      { to: '/dashboard', label: 'Home', icon: 'home' },
+      { to: '/rider', label: 'Home', icon: 'home' },
       { to: '/jobs', label: 'Jobs', icon: 'jobs' },
+      { to: '/earnings', label: 'Earnings', icon: 'earnings' },
       { to: '/wallet', label: 'Wallet', icon: 'wallet' },
     ];
   }
   if (role === 'client') {
     return [
-      { to: '/dashboard', label: 'Home', icon: 'home' },
+      { to: '/client', label: 'Home', icon: 'home' },
       { to: '/deliveries/new', label: 'Post', icon: 'post' },
     ];
   }

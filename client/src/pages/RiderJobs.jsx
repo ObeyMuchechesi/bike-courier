@@ -5,7 +5,7 @@ import BidModal from '../components/BidModal';
 import DeliveryCard from '../components/DeliveryCard';
 import { EmptyState, Loader, Notice } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
-import { money, VEHICLES } from '../lib/format';
+import { money, statusLabel, VEHICLES } from '../lib/format';
 
 const MapCanvas = lazy(() => import('../components/MapCanvas'));
 
@@ -24,6 +24,8 @@ function LocateIcon() {
 export default function RiderJobs() {
   const { user, wallet, fees, updateProfile } = useAuth();
   const [jobs, setJobs] = useState([]);
+  const [active, setActive] = useState(null);
+  const [returnTrip, setReturnTrip] = useState(null);
   const [radius, setRadius] = useState(fees?.defaultRadiusKm || 8);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -46,6 +48,10 @@ export default function RiderJobs() {
       }
       const { data } = await api.get('/deliveries/nearby', { params });
       setJobs(data.deliveries || []);
+      setReturnTrip(data.returnTrip || null);
+
+      const { data: activeData } = await api.get('/deliveries/active/mine');
+      setActive(activeData.delivery || null);
     } catch (err) {
       setError(errorMessage(err, 'Could not load live jobs.'));
     } finally {
@@ -212,6 +218,27 @@ export default function RiderJobs() {
             </div>
           </div>
 
+          {active && (
+            <div className="px-4 pb-3">
+              <div className="rounded-2xl bg-ink-900 p-4 text-white shadow-card">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-200">Active delivery</p>
+                  <p className="mt-1 truncate text-sm font-semibold">{active.title}</p>
+                  <p className="mt-0.5 text-[11px] text-white/70">
+                    {statusLabel[active.status]}
+                    {active.finalAmount ? ` · ${money(active.finalAmount)}` : ''}
+                  </p>
+                </div>
+                <Link
+                  to={`/deliveries/${active._id}`}
+                  className="mt-3 block rounded-xl bg-brand-500 py-2.5 text-center text-xs font-bold text-ink-900 active:scale-[.98]"
+                >
+                  Continue delivery
+                </Link>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="px-4 pb-3">
               <Notice tone="error">{error}</Notice>
@@ -239,6 +266,13 @@ export default function RiderJobs() {
               </span>
               <span>Unlock {money(fees?.unlock ?? 0.25)}</span>
               <span>{Math.round((fees?.commissionRate ?? 0.12) * 100)}% commission on completion</span>
+              {returnTrip?.enabled && (
+                <span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-700">
+                  {returnTrip.activeDelivery
+                    ? `Return trips · jobs near ${returnTrip.activeDelivery.area}`
+                    : 'Return trips on'}
+                </span>
+              )}
             </div>
             <p className="mt-1">
               Exact addresses stay hidden until you unlock · food jobs need an insulated box

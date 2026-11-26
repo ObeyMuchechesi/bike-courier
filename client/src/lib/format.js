@@ -114,3 +114,10 @@ export const relativeTime = (value) => {
   if (seconds < 86400) return `${Math.round(seconds / 3600)}h ago`;
   return date(value);
 };
+
+/** Riders and clients each get their own home URL space. */
+export const homeFor = (role) => {
+  if (role === 'rider') return '/rider';
+  if (role === 'client') return '/client';
+  return '/dashboard';
+};

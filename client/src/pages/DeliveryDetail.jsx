@@ -4,7 +4,7 @@ import { api, errorMessage, isInsufficientFunds } from '../api/client';
 import BidModal from '../components/BidModal';
 import DeliveryPhoto from '../components/DeliveryPhoto';
 import PhotoCapture from '../components/PhotoCapture';
-import { Badge, Loader, Notice, StatCard } from '../components/ui';
+import { Badge, Loader, Modal, Notice, StatCard } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import {
   bidStatusLabel,
@@ -47,6 +47,7 @@ export default function DeliveryDetail() {
   const [trackingOn, setTrackingOn] = useState(false);
   const [ratingComment, setRatingComment] = useState('');
   const [ratingBusy, setRatingBusy] = useState(false);
+  const [sosOpen, setSosOpen] = useState(false);
 
   const isClient = user?.role === 'client';
   const isRider = user?.role === 'rider';
@@ -193,13 +194,25 @@ export default function DeliveryDetail() {
     try {
       const { data } = await api.post(`/deliveries/${id}/rate`, { score, comment: ratingComment });
       setDelivery(data.delivery);
-      setNotice('Thanks — your rating helps good riders stand out.');
+      setRatingComment('');
+      setNotice(
+        isRider
+          ? 'Thanks — your rating helps good clients stand out.'
+          : 'Thanks — your rating helps good riders stand out.'
+      );
     } catch (err) {
       setActionError(errorMessage(err, 'Could not save your rating.'));
     } finally {
       setRatingBusy(false);
     }
   };
+
+  const sendSos = () =>
+    run('sos', async () => {
+      const { data } = await api.post('/safety/sos', { deliveryId: id });
+      setSosOpen(false);
+      setNotice(data.message || 'SOS logged. Help is on the way.');
+    });
 
   if (loading) return <Loader label="Loading delivery…" />;
   if (error) {
@@ -716,6 +729,16 @@ export default function DeliveryDetail() {
                   The client pays you the agreed price directly.
                 </Notice>
               )}
+
+              {assignedToMe && ['assigned', 'picked_up', 'in_transit'].includes(delivery.status) && (
+                <button
+                  type="button"
+                  onClick={() => setSosOpen(true)}
+                  className="w-full rounded-xl bg-rose-50 py-2.5 text-sm font-bold text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-100"
+                >
+                  Emergency SOS
+                </button>
+              )}
             </div>
           )}
 
@@ -756,6 +779,45 @@ export default function DeliveryDetail() {
             </div>
           )}
 
+          {isRider && assignedToMe && delivery.status === 'delivered' && (
+            <div className="card p-6">
+              <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">Rate your client</h2>
+              {delivery.clientRating ? (
+                <div className="mt-3 text-sm text-slate-700">
+                  <p className="text-lg text-amber-500">{'★'.repeat(delivery.clientRating.score)}</p>
+                  {delivery.clientRating.comment && (
+                    <p className="mt-1 text-slate-600">“{delivery.clientRating.comment}”</p>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  <div className="flex gap-2">
+                    {[1, 2, 3, 4, 5].map((score) => (
+                      <button
+                        key={score}
+                        type="button"
+                        onClick={() => rate(score)}
+                        disabled={ratingBusy}
+                        className="text-2xl text-amber-400 transition hover:scale-110 disabled:opacity-50"
+                        aria-label={`${score} star${score === 1 ? '' : 's'}`}
+                      >
+                        ★
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    value={ratingComment}
+                    onChange={(event) => setRatingComment(event.target.value)}
+                    className="input"
+                    placeholder="Optional note about the client"
+                    maxLength={300}
+                  />
+                  <p className="text-xs text-slate-500">Tap a star to submit.</p>
+                </div>
+              )}
+            </div>
+          )}
+
           {isClient && delivery.finalAmount && ['assigned', 'picked_up', 'in_transit', 'delivered'].includes(delivery.status) && (
             <StatCard
               label="Agreed price"
@@ -765,6 +827,22 @@ export default function DeliveryDetail() {
           )}
         </div>
       </div>
+
+      <Modal
+        open={sosOpen}
+        onClose={() => setSosOpen(false)}
+        title="Emergency SOS"
+        description="Only use this if you feel unsafe. Your last shared location and the delivery details are logged for the operations team."
+      >
+        <div className="space-y-3">
+          <button type="button" onClick={sendSos} disabled={busy === 'sos'} className="btn-danger w-full">
+            {busy === 'sos' ? 'Sending…' : 'Send SOS now'}
+          </button>
+          <button type="button" onClick={() => setSosOpen(false)} className="btn-ghost w-full">
+            Cancel
+          </button>
+        </div>
+      </Modal>
 
       <BidModal
         job={delivery}
