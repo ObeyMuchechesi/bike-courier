@@ -46,6 +46,29 @@ const activatePayment = async (payment, { paynowReference, note } = {}) => {
 };
 
 const createTopup = async ({ user, amount, method, phone }) => {
+  const value = round2(amount);
+  if (!Number.isFinite(value) || value < MIN_TOPUP || value > MAX_TOPUP) {
+    throw withStatus(`Top up between $${MIN_TOPUP} and $${MAX_TOPUP}.`, 400, 'BAD_AMOUNT');
+  }
+
+  const requested = String(method || '').trim().toLowerCase();
+  const mobileLabel = MOBILE_METHODS[requested];
+  if (!mobileLabel) {
+    throw withStatus(
+      'Choose EcoCash or OneMoney. Card and hosted checkout are not supported in BikeCourier.',
+      400,
+      'UNSUPPORTED_PAYMENT_METHOD'
+    );
+  }
+
+  const payerPhone = normalizePhone(phone);
+  if (!/^07\d{8}$/.test(payerPhone)) {
+    throw withStatus('Enter a Zimbabwe mobile number, for example 0771234567.', 400, 'BAD_PHONE');
+  }
+  if (!process.env.PAYNOW_AUTHEMAIL && !validEmail(user?.email)) {
+    throw withStatus('Your account needs a valid email for the PayNow receipt.', 400, 'BAD_EMAIL');
+  }
+
   if (!paynow.isConfigured()) {
     throw withStatus(
       'Payments are not configured yet. Wallet top-ups are unavailable — contact support.',
@@ -54,51 +77,26 @@ const createTopup = async ({ user, amount, method, phone }) => {
     );
   }
 
-  const value = round2(amount);
-  if (!Number.isFinite(value) || value < MIN_TOPUP || value > MAX_TOPUP) {
-    throw withStatus(`Top up between $${MIN_TOPUP} and $${MAX_TOPUP}.`, 400, 'BAD_AMOUNT');
-  }
-
-  const requested = String(method || 'web').toLowerCase();
-  const mobileLabel = MOBILE_METHODS[requested];
-  let payerPhone = '';
-
-  if (mobileLabel) {
-    payerPhone = normalizePhone(phone);
-    if (!/^07\d{8}$/.test(payerPhone)) {
-      throw withStatus('Enter a Zimbabwe mobile number, for example 0771234567.', 400, 'BAD_PHONE');
-    }
-    if (!process.env.PAYNOW_AUTHEMAIL && !validEmail(user?.email)) {
-      throw withStatus('Your account needs a valid email for the PayNow receipt.', 400, 'BAD_EMAIL');
-    }
-  }
-
   const reference = newReference();
   const payment = await Payment.create({
     reference,
     user: user._id,
     amount: value,
     currency: fees().currency,
-    method: mobileLabel ? requested : 'web',
-    phone: payerPhone || undefined,
+    method: requested,
+    phone: payerPhone,
   });
 
-  const common = {
+  const result = await paynow.initiateMobile({
     reference,
     amount: value,
     info: `BikeCourier wallet top-up · ${user.name}`,
     returnUrl: `${publicBase()}/wallet?payment=return&reference=${encodeURIComponent(reference)}`,
     resultUrl: `${publicBase()}/api/paynow/result`,
-  };
-
-  const result = mobileLabel
-    ? await paynow.initiateMobile({
-        ...common,
-        email: user.email,
-        phone: payerPhone,
-        method: requested,
-      })
-    : await paynow.initiateTransaction(common);
+    email: user.email,
+    phone: payerPhone,
+    method: requested,
+  });
 
   if (!result.ok) {
     payment.status = 'failed';
@@ -108,21 +106,14 @@ const createTopup = async ({ user, amount, method, phone }) => {
   }
 
   payment.pollUrl = result.pollUrl;
-  payment.browserUrl = result.browserUrl;
-  if (mobileLabel) {
-    payment.instructions =
-      result.instructions ||
-      `Approve the ${mobileLabel} prompt on ${payerPhone} and enter your PIN to pay.`;
-    await payment.save();
-    return {
-      payment: payment.toPublic(),
-      mode: 'mobile',
-      instructions: payment.instructions,
-    };
-  }
-
+  payment.instructions =
+    result.instructions || `Approve the ${mobileLabel} prompt on ${payerPhone} and enter your PIN to pay.`;
   await payment.save();
-  return { payment: payment.toPublic(), mode: 'redirect', redirectUrl: result.browserUrl };
+  return {
+    payment: payment.toPublic(),
+    mode: 'mobile',
+    instructions: payment.instructions,
+  };
 };
 
 /** Ask PayNow for the latest state of a pending payment. */

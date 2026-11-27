@@ -23,7 +23,7 @@ bids, on each bid. A 12% commission is deducted from the rider's wallet when a d
 - React 18 + Vite + Tailwind (client)
 - Express + Mongoose (server), JWT auth, bcrypt
 - MongoDB Atlas (2dsphere indexes for nearby jobs)
-- PayNow (Zimbabwe) for wallet top-ups: EcoCash, OneMoney, hosted checkout
+- PayNow (Zimbabwe) for in-app wallet top-ups: EcoCash and OneMoney phone prompts
 - Deployed on Vercel as one serverless API function plus a static client
 
 Real-time bid updates use polling (8–12s) rather than Socket.IO, because Vercel's serverless

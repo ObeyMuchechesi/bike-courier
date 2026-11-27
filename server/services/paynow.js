@@ -58,60 +58,6 @@ const request = async (url, options) => {
   return { response, raw };
 };
 
-/** Hosted checkout: returns a browser URL the payer completes on PayNow. */
-const initiateTransaction = async ({ reference, amount, info, returnUrl, resultUrl }) => {
-  if (!isConfigured()) {
-    return { ok: false, error: 'PayNow is not configured on this server.' };
-  }
-
-  const fields = [
-    ['id', integrationId()],
-    ['reference', reference],
-    ['amount', Number(amount).toFixed(2)],
-    ['additionalinfo', info],
-    ['returnurl', returnUrl],
-    ['resulturl', resultUrl],
-  ];
-
-  if (process.env.PAYNOW_AUTHEMAIL) {
-    fields.push(['authemail', process.env.PAYNOW_AUTHEMAIL]);
-  }
-
-  fields.push(['status', 'Message']);
-
-  const body = new URLSearchParams();
-  for (const [key, value] of fields) body.append(key, value);
-  body.append('hash', hashValues(fields.map(([, value]) => value)));
-
-  try {
-    const { response, raw } = await request(`${baseUrl()}/interface/initiatetransaction`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body,
-    });
-    const { entries, map } = parseRaw(raw);
-
-    if (!response.ok) {
-      return { ok: false, error: `PayNow returned HTTP ${response.status}.`, raw, map };
-    }
-    if (String(map.status || '').toLowerCase() !== 'ok') {
-      return { ok: false, error: map.error || 'PayNow rejected the transaction.', raw, map };
-    }
-    if (!verifyEntries(entries)) {
-      return { ok: false, error: 'PayNow response signature did not match.', raw, map };
-    }
-
-    return {
-      ok: true,
-      browserUrl: map.browserurl || map.browserUrl,
-      pollUrl: map.pollurl || map.pollUrl,
-      map,
-    };
-  } catch (err) {
-    return { ok: false, error: `Could not reach PayNow: ${err.message}` };
-  }
-};
-
 /** Express checkout: the payer approves a USSD prompt on their handset. */
 const initiateMobile = async ({ reference, amount, info, returnUrl, resultUrl, email, phone, method }) => {
   if (!isConfigured()) {
@@ -156,7 +102,6 @@ const initiateMobile = async ({ reference, amount, info, returnUrl, resultUrl, e
     return {
       ok: true,
       pollUrl: map.pollurl || map.pollUrl,
-      browserUrl: map.browserurl || map.browserUrl,
       instructions: map.instructions,
       map,
     };
@@ -190,7 +135,6 @@ const checkStatus = async (pollUrl) => {
 
 module.exports = {
   isConfigured,
-  initiateTransaction,
   initiateMobile,
   checkStatus,
   verifyRaw,

@@ -3,6 +3,12 @@
  *   node scripts/api-test.mjs            (defaults to http://127.0.0.1:5055/api)
  *   API=https://bike-courier.vercel.app/api node scripts/api-test.mjs
  */
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const paynow = require('../server/services/paynow');
+const payments = require('../server/services/payments');
+
 const API = process.env.API || 'http://127.0.0.1:5055/api';
 
 let passed = 0;
@@ -32,13 +38,97 @@ const req = async (path, { method = 'GET', token, body, raw = false } = {}) => {
   return { status: response.status, data };
 };
 
-const stamp = Date.now();
+const stamp = Number(process.env.TEST_STAMP) || Date.now();
 const photo =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 const stop = (address, lat, lng) => ({ address, coordinates: { lat, lng } });
 
+const checkPaynowContract = async () => {
+  const originalFetch = globalThis.fetch;
+  const previousId = process.env.PAYNOW_INTEGRATION_ID;
+  const previousKey = process.env.PAYNOW_INTEGRATION_KEY;
+  const previousAuthEmail = process.env.PAYNOW_AUTHEMAIL;
+  let captured;
+
+  process.env.PAYNOW_INTEGRATION_ID = 'test-integration';
+  process.env.PAYNOW_INTEGRATION_KEY = 'test-secret';
+  delete process.env.PAYNOW_AUTHEMAIL;
+
+  // A mocked provider keeps contract checks from initiating a real charge.
+  globalThis.fetch = async (url, options) => {
+    const body = new URLSearchParams(options.body);
+    captured = { url: String(url), body };
+    const raw = new URLSearchParams({
+      status: 'Ok',
+      pollurl: 'https://paynow.example/poll',
+      browserurl: 'https://paynow.example/hosted',
+      instructions: 'Approve the EcoCash prompt.',
+    });
+    raw.append('hash', paynow.hashValues([...raw.entries()].map(([, value]) => value)));
+    return new Response(raw.toString(), { status: 200 });
+  };
+
+  try {
+    const result = await paynow.initiateMobile({
+      reference: 'BC-TEST',
+      amount: 5,
+      info: 'Contract test',
+      returnUrl: 'https://bike-courier.example/wallet',
+      resultUrl: 'https://bike-courier.example/api/paynow/result',
+      email: 'rider@example.com',
+      phone: '0771234567',
+      method: 'ecocash',
+    });
+    check('mobile PayNow request uses the express endpoint', captured.url.endsWith('/interface/remotetransaction'), captured.url);
+    check('mobile PayNow request sends the selected method and phone', captured.body.get('method') === 'ecocash' && captured.body.get('phone') === '0771234567');
+    check('mobile PayNow response keeps a polling URL', result.ok && result.pollUrl === 'https://paynow.example/poll', result);
+    check('mobile PayNow response never exposes a hosted checkout URL', result.ok && !('browserUrl' in result) && !('redirectUrl' in result), result);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousId === undefined) delete process.env.PAYNOW_INTEGRATION_ID;
+    else process.env.PAYNOW_INTEGRATION_ID = previousId;
+    if (previousKey === undefined) delete process.env.PAYNOW_INTEGRATION_KEY;
+    else process.env.PAYNOW_INTEGRATION_KEY = previousKey;
+    if (previousAuthEmail === undefined) delete process.env.PAYNOW_AUTHEMAIL;
+    else process.env.PAYNOW_AUTHEMAIL = previousAuthEmail;
+  }
+
+  check('hosted PayNow initiation is removed', paynow.initiateTransaction === undefined);
+
+  const rejection = async (method, phone = '0771234567') => {
+    try {
+      await payments.createTopup({
+        user: { _id: 'test-user', name: 'Test Rider', email: 'rider@example.com' },
+        amount: 5,
+        method,
+        phone,
+      });
+      return null;
+    } catch (err) {
+      return err;
+    }
+  };
+
+  const hosted = await rejection('web');
+  check('hosted checkout is rejected before a payment is created', hosted?.status === 400 && hosted.code === 'UNSUPPORTED_PAYMENT_METHOD', hosted);
+  const card = await rejection('card');
+  check('card checkout is rejected', card?.status === 400 && card.code === 'UNSUPPORTED_PAYMENT_METHOD', card);
+  const missingMethod = await rejection(undefined);
+  check('missing payment method no longer falls back to hosted checkout', missingMethod?.status === 400 && missingMethod.code === 'UNSUPPORTED_PAYMENT_METHOD', missingMethod);
+  const badPhone = await rejection('ecocash', '123');
+  check('invalid mobile numbers are rejected before PayNow is called', badPhone?.status === 400 && badPhone.code === 'BAD_PHONE', badPhone);
+};
+
 const run = async () => {
+  await checkPaynowContract();
+
+  if (process.env.PAYNOW_ONLY === '1') {
+    console.log(`\n${passed} passed, ${failed} failed`);
+    if (failed) process.exitCode = 1;
+    return;
+  }
+
   const health = await req('/health');
   check('health reports db connected', health.data?.db === 'connected', health.data);
 
@@ -83,6 +173,48 @@ const run = async () => {
     },
   });
   check('light rider registers without insulated box', lightRider.status === 201, lightRider.data);
+
+  const hostedTopup = await req('/wallet/topup', {
+    method: 'POST',
+    token: rider.data.token,
+    body: { amount: 5, method: 'web', phone: '0771234567' },
+  });
+  check('API rejects hosted PayNow checkout', hostedTopup.status === 400 && hostedTopup.data?.error === 'UNSUPPORTED_PAYMENT_METHOD', hostedTopup.data);
+
+  const cardTopup = await req('/wallet/topup', {
+    method: 'POST',
+    token: rider.data.token,
+    body: { amount: 5, method: 'card', phone: '0771234567' },
+  });
+  check('API rejects card checkout', cardTopup.status === 400 && cardTopup.data?.error === 'UNSUPPORTED_PAYMENT_METHOD', cardTopup.data);
+
+  const defaultTopup = await req('/wallet/topup', {
+    method: 'POST',
+    token: rider.data.token,
+    body: { amount: 5, phone: '0771234567' },
+  });
+  check('API requires an in-app payment method', defaultTopup.status === 400 && defaultTopup.data?.error === 'UNSUPPORTED_PAYMENT_METHOD', defaultTopup.data);
+
+  const invalidPhoneTopup = await req('/wallet/topup', {
+    method: 'POST',
+    token: rider.data.token,
+    body: { amount: 5, method: 'ecocash', phone: '123' },
+  });
+  check('API rejects invalid payer phone numbers', invalidPhoneTopup.status === 400 && invalidPhoneTopup.data?.error === 'BAD_PHONE', invalidPhoneTopup.data);
+
+  const clientTopup = await req('/wallet/topup', {
+    method: 'POST',
+    token: client.data.token,
+    body: { amount: 5, method: 'ecocash', phone: '0771234567' },
+  });
+  check('only riders can top up a fee wallet', clientTopup.status === 403, clientTopup.data);
+
+  const paymentHistory = await req('/wallet/payments', { token: rider.data.token });
+  check(
+    'payment history exposes no checkout redirect URLs',
+    Array.isArray(paymentHistory.data?.payments) && paymentHistory.data.payments.every((row) => !('browserUrl' in row) && !('redirectUrl' in row)),
+    paymentHistory.data
+  );
 
   const quote = await req(
     `/deliveries/quote?pickupLat=-17.8315&pickupLng=31.0526&dropoffLat=-17.8009&dropoffLng=31.0389&category=food`,

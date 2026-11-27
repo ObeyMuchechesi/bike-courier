@@ -19,9 +19,8 @@ const TX_LABELS = {
 };
 
 const METHODS = [
-  { id: 'ecocash', label: 'EcoCash', hint: 'USSD prompt on your phone' },
-  { id: 'onemoney', label: 'OneMoney', hint: 'USSD prompt on your phone' },
-  { id: 'web', label: 'PayNow checkout', hint: 'Card or other options in a new tab' },
+  { id: 'ecocash', label: 'EcoCash', hint: 'Approve the prompt on your phone' },
+  { id: 'onemoney', label: 'OneMoney', hint: 'Approve the prompt on your phone' },
 ];
 
 export default function Wallet() {
@@ -101,13 +100,10 @@ export default function Wallet() {
       });
       setPending(data.payment);
       setPendingRef(data.payment.reference);
-
-      if (data.mode === 'mobile') {
-        setNotice(data.instructions);
-      } else if (data.redirectUrl) {
-        window.open(data.redirectUrl, '_blank', 'noopener');
-        setNotice('Complete the PayNow checkout in the new tab. This page updates automatically.');
-      }
+      setNotice(
+        data.instructions ||
+          `Approve the ${method === 'ecocash' ? 'EcoCash' : 'OneMoney'} prompt on your phone.`
+      );
     } catch (err) {
       setError(errorMessage(err, 'Could not start the top-up.'));
     } finally {
@@ -215,27 +211,28 @@ export default function Wallet() {
             </div>
           </div>
 
-          {method !== 'web' && (
-            <div>
-              <label className="label" htmlFor="phone">
-                Mobile number
-              </label>
-              <input
-                id="phone"
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-                className="input"
-                placeholder="0771234567"
-                required
-              />
-            </div>
-          )}
+          <div>
+            <label className="label" htmlFor="phone">
+              Mobile number
+            </label>
+            <input
+              id="phone"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              className="input"
+              placeholder="0771234567"
+              inputMode="tel"
+              autoComplete="tel"
+              required
+            />
+          </div>
 
           <button type="submit" disabled={busy || !payments.paynow} className="btn-primary w-full">
             {busy ? 'Starting payment…' : `Top up ${money(Number(amount) || 0)}`}
           </button>
           <p className="text-center text-xs text-slate-500">
-            Payments are processed by PayNow. Your balance updates as soon as they confirm.
+            Pay inside BikeCourier with EcoCash or OneMoney. Approve the prompt on your phone; no
+            card or external checkout is needed.
           </p>
         </form>
       </div>
