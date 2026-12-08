@@ -102,8 +102,12 @@ exercises the whole flow (capability filters, free bids, OTP handover, commissio
 
 ```bash
 npm run migrate:bike-fields
-npm run test:api                  # API defaults to http://localhost:5000/api
+npm test                          # isolated refresh-session unit tests
+npm run test:api                  # full API tests at http://127.0.0.1:5055/api
 ```
+
+Run the API test suite only against a disposable test database; it creates users and deliveries
+and does not clean those records up afterward.
 
 ## Address search
 

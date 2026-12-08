@@ -14,6 +14,7 @@
     "start": "npm --prefix server start",
     "bootstrap:admin": "npm --prefix server run bootstrap:admin --",
     "migrate:bike-fields": "node server/scripts/migrate-bike-fields.js",
+    "test": "node --test server/test/authSessions.test.js",
     "test:api": "node scripts/api-test.mjs"
   },
   "dependencies": {

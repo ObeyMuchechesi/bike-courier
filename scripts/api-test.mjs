@@ -525,6 +525,227 @@ const run = async () => {
   const overdraft = await req(`/deliveries/${fifth.data.delivery._id}/unlock`, { method: 'POST', token: lightRider.data.token });
   check('empty wallet blocks further spending', overdraft.status === 402 && overdraft.data?.error === 'INSUFFICIENT_BALANCE', overdraft.data);
 
+  const fleetOwner = await req('/auth/register', {
+    method: 'POST',
+    body: {
+      name: 'Test Fleet Owner',
+      email: `fleet${stamp}@test.zw`,
+      password: 'FleetOwnerPass1!',
+      role: 'fleet_owner',
+      fleetName: `Test Fleet ${stamp}`,
+    },
+  });
+  check('fleet owner registers', fleetOwner.status === 201 && fleetOwner.data?.user?.role === 'fleet_owner', fleetOwner.data);
+  const publicSuperAdmin = await req('/auth/register', {
+    method: 'POST',
+    body: {
+      name: 'Public Super Admin Attempt',
+      email: `superadmin${stamp}@test.zw`,
+      password: 'FleetOwnerPass1!',
+      role: 'superadmin',
+    },
+  });
+  check('public registration cannot create super-admin accounts', publicSuperAdmin.status === 400, publicSuperAdmin.data);
+
+  const unrelatedFleetDashboard = await req('/fleet/dashboard', { token: client.data.token });
+  check('clients cannot access fleet dashboards', unrelatedFleetDashboard.status === 403, unrelatedFleetDashboard.data);
+  const nonSuperAdminOverview = await req('/admin/overview', { token: fleetOwner.data?.token });
+  check('fleet owners cannot access the super-admin overview', nonSuperAdminOverview.status === 403, nonSuperAdminOverview.data);
+
+  const bike = await req('/fleet/bikes', {
+    method: 'POST',
+    token: fleetOwner.data?.token,
+    body: {
+      label: `Test motorcycle ${stamp}`,
+      registration: `TST${stamp}`.slice(-30),
+      vehicleType: 'motorcycle',
+      carrierCapacityKg: 8,
+      hasInsulatedBox: true,
+    },
+  });
+  check('fleet owner adds a bike', bike.status === 201 && bike.data?.vehicle?.isActive, bike.data);
+
+  const invitation = await req('/fleet/invitations', {
+    method: 'POST',
+    token: fleetOwner.data?.token,
+    body: {
+      name: 'Test Fleet Rider',
+      email: `fleetrider${stamp}@test.zw`,
+      phone: '0775550101',
+      vehicleId: bike.data?.vehicle?._id,
+    },
+  });
+  const invitationPath = invitation.data?.invitation?.inviteUrl
+    ? new URL(invitation.data.invitation.inviteUrl, 'http://localhost').pathname
+    : '';
+  const invitationToken = invitationPath.split('/').pop();
+  check('fleet owner creates a rider invitation', invitation.status === 201 && Boolean(invitationToken), invitation.data);
+
+  const invitationPreview = await req(`/fleet/invitations/${invitationToken}`);
+  check(
+    'one-time invitation preview exposes assigned fleet and bike',
+    invitationPreview.status === 200 &&
+      invitationPreview.data?.invitation?.fleetName === `Test Fleet ${stamp}` &&
+      invitationPreview.data?.invitation?.vehicle?.label === `Test motorcycle ${stamp}`,
+    invitationPreview.data
+  );
+
+  const fleetRider = await req(`/fleet/invitations/${invitationToken}/accept`, {
+    method: 'POST',
+    body: { password: `FleetRiderPass-${stamp}!` },
+  });
+  check(
+    'invited rider creates an account and assigned bike profile',
+    fleetRider.status === 201 &&
+      fleetRider.data?.user?.role === 'rider' &&
+      String(fleetRider.data.user.fleetVehicle) === String(bike.data?.vehicle?._id) &&
+      fleetRider.data.user.carrierCapacityKg === 8 &&
+      fleetRider.data.user.hasInsulatedBox,
+    fleetRider.data
+  );
+
+  const duplicateInvitation = await req(`/fleet/invitations/${invitationToken}/accept`, {
+    method: 'POST',
+    body: { password: `FleetRiderPass-${stamp}!` },
+  });
+  check('accepted rider invitations cannot be reused', duplicateInvitation.status === 404, duplicateInvitation.data);
+
+  const availableFleetRider = await req('/auth/me', {
+    method: 'PATCH',
+    token: fleetRider.data?.token,
+    body: { isAvailable: true },
+  });
+  check('invited rider can sign in and set availability', availableFleetRider.status === 200 && availableFleetRider.data?.user?.isAvailable, availableFleetRider.data);
+
+  const fleetJob = await req('/deliveries', {
+    method: 'POST',
+    token: client.data.token,
+    body: {
+      title: `Fleet test delivery ${stamp}`,
+      parcelCategory: 'document',
+      weightKg: 1,
+      pickup: stop('Harare CBD fleet test pickup', -17.83, 31.05),
+      dropoff: stop('Belgravia fleet test dropoff', -17.81, 31.04),
+    },
+  });
+  const fleetJobId = fleetJob.data?.delivery?._id;
+  check('client posts a fleet test delivery', fleetJob.status === 201 && Boolean(fleetJobId), fleetJob.data);
+
+  const fleetBid = await req(`/deliveries/${fleetJobId}/bids`, {
+    method: 'POST',
+    token: fleetRider.data?.token,
+    body: { amount: 3, etaMinutes: 20 },
+  });
+  check('fleet rider submits an offer', fleetBid.status === 201, fleetBid.data);
+
+  const clientNotifications = await req('/notifications', { token: client.data.token });
+  check(
+    'client receives persisted notification for a new rider bid',
+    clientNotifications.status === 200 && clientNotifications.data?.notifications?.some((item) => item.type === 'new_bid'),
+    clientNotifications.data
+  );
+
+  const acceptedFleetBid = await req(`/deliveries/${fleetJobId}/bids/${fleetBid.data?.bid?._id}/accept`, {
+    method: 'POST',
+    token: client.data.token,
+  });
+  check('client accepts fleet rider offer', acceptedFleetBid.status === 200 && acceptedFleetBid.data?.delivery?.status === 'assigned', acceptedFleetBid.data);
+
+  const riderNotifications = await req('/notifications', { token: fleetRider.data?.token });
+  check(
+    'fleet rider receives persisted offer notification',
+    riderNotifications.status === 200 && riderNotifications.data?.notifications?.some((item) => item.type === 'offer_accepted'),
+    riderNotifications.data
+  );
+
+  const blockedDeactivation = await req(`/fleet/riders/${fleetRider.data?.user?._id}`, {
+    method: 'PATCH',
+    token: fleetOwner.data?.token,
+    body: { active: false },
+  });
+  check(
+    'fleet owner cannot deactivate a rider with an active delivery',
+    blockedDeactivation.status === 409 && blockedDeactivation.data?.error === 'RIDER_ON_DELIVERY',
+    blockedDeactivation.data
+  );
+
+  const fleetPickup = await req(`/deliveries/${fleetJobId}/status`, {
+    method: 'POST',
+    token: fleetRider.data?.token,
+    body: { status: 'picked_up' },
+  });
+  check('fleet rider advances delivery to picked up', fleetPickup.data?.delivery?.status === 'picked_up', fleetPickup.data);
+  const fleetTransit = await req(`/deliveries/${fleetJobId}/status`, {
+    method: 'POST',
+    token: fleetRider.data?.token,
+    body: { status: 'in_transit' },
+  });
+  check('fleet rider advances delivery in transit', fleetTransit.data?.delivery?.status === 'in_transit', fleetTransit.data);
+  const fleetComplete = await req(`/deliveries/${fleetJobId}/status`, {
+    method: 'POST',
+    token: fleetRider.data?.token,
+    body: { status: 'delivered', otp: acceptedFleetBid.data?.delivery?.otp },
+  });
+  check('fleet rider completes delivery with handover code', fleetComplete.data?.delivery?.status === 'delivered', fleetComplete.data);
+
+  const fleetDashboard = await req('/fleet/dashboard', { token: fleetOwner.data?.token });
+  const fleetRiderActivity = fleetDashboard.data?.riders?.find(
+    (item) => String(item._id) === String(fleetRider.data?.user?._id)
+  );
+  check(
+    'fleet dashboard reports its bike, rider, and completed delivery',
+    fleetDashboard.status === 200 &&
+      fleetDashboard.data?.stats?.totalBikes === 1 &&
+      fleetRiderActivity?.activity?.completed === 1,
+    fleetDashboard.data?.stats
+  );
+
+  const deactivated = await req(`/fleet/riders/${fleetRider.data?.user?._id}`, {
+    method: 'PATCH',
+    token: fleetOwner.data?.token,
+    body: { active: false },
+  });
+  check('fleet owner can deactivate an idle rider', deactivated.status === 200 && deactivated.data?.rider?.fleetStatus === 'inactive', deactivated.data);
+  const deactivatedLogin = await req('/auth/login', {
+    method: 'POST',
+    body: { email: `fleetrider${stamp}@test.zw`, password: `FleetRiderPass-${stamp}!` },
+  });
+  check(
+    'deactivated rider cannot sign in while history is retained',
+    deactivatedLogin.status === 403 && deactivatedLogin.data?.error === 'FLEET_DEACTIVATED',
+    deactivatedLogin.data
+  );
+  const deactivatedAccess = await req('/auth/me', { token: fleetRider.data?.token });
+  check(
+    'deactivated rider access tokens stop working',
+    [401, 403].includes(deactivatedAccess.status),
+    deactivatedAccess.data
+  );
+  const preservedActivity = await req('/fleet/dashboard', { token: fleetOwner.data?.token });
+  const preservedRider = preservedActivity.data?.riders?.find(
+    (item) => String(item._id) === String(fleetRider.data?.user?._id)
+  );
+  check(
+    'deactivated rider activity remains visible to the fleet owner',
+    preservedRider?.fleetStatus === 'inactive' && preservedRider?.activity?.completed === 1,
+    preservedRider?.activity
+  );
+
+  const refreshedClient = await req('/auth/refresh', {
+    method: 'POST',
+    body: { refreshToken: client.data?.refreshToken },
+  });
+  check('client session refresh keeps the user signed in', refreshedClient.status === 200 && refreshedClient.data?.user?.role === 'client', refreshedClient.data);
+  const signedOutClient = await req('/auth/logout', {
+    method: 'POST',
+    body: { refreshToken: client.data?.refreshToken },
+  });
+  const revokedClientSession = await req('/auth/refresh', {
+    method: 'POST',
+    body: { refreshToken: client.data?.refreshToken },
+  });
+  check('client sign-out revokes refresh session', signedOutClient.status === 200 && revokedClientSession.status === 401, revokedClientSession.data);
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) process.exitCode = 1;
 };
