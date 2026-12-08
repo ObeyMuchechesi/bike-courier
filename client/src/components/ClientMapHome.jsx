@@ -81,7 +81,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
           <MapCanvas
             markers={markers}
             center={center}
-            zoom={14}
+            zoom={16}
             dark
             fitBounds={false}
             onSelect={setSelectedPin}
