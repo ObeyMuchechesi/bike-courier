@@ -48,15 +48,18 @@ const tabsFor = (role) => {
   return [{ to: '/admin', label: 'Console', icon: 'console' }];
 };
 
-export default function BottomNav() {
+export default function BottomNav({ forceVisible = false, forceDark = false }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const darkMap = useSystemTheme();
+  const darkMap = useSystemTheme() || forceDark;
   if (!user) return null;
 
   return (
     <nav
-      className={`fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden ${
+      aria-label="Primary navigation"
+      className={`fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur ${
+        forceVisible ? '' : 'md:hidden'
+      } ${
         darkMap ? 'border-white/10 bg-[#121316]/95' : 'border-ink-200 bg-white/95'
       }`}
     >

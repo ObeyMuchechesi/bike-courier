@@ -45,11 +45,14 @@ export default function Layout() {
   const links = navFor(user?.role);
   const immersiveClientMap =
     user?.role === 'client' && ['/client', '/dashboard'].includes(location.pathname);
-  const fullBleed = location.pathname === '/jobs' || immersiveClientMap;
+  const immersiveRiderJobs = user?.role === 'rider' && location.pathname === '/jobs';
+  const riderJobsPath = location.pathname === '/jobs';
+  const hideHeader = immersiveClientMap || riderJobsPath;
+  const fullBleed = riderJobsPath || immersiveClientMap;
   return (
     <div className={`${fullBleed ? 'flex h-[100dvh] flex-col overflow-hidden' : 'min-h-screen'} bg-ink-100`}>
       <header
-        className={`${immersiveClientMap ? 'hidden' : ''} sticky top-0 z-40 shrink-0 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl ${
+        className={`${hideHeader ? 'hidden' : ''} sticky top-0 z-40 shrink-0 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl ${
           darkMap ? 'border-white/10 bg-[#121316]/95' : 'border-ink-200/70 bg-white/85'
         }`}
       >
@@ -175,7 +178,9 @@ export default function Layout() {
         </main>
       )}
 
-      {!immersiveClientMap && <BottomNav />}
+      {!immersiveClientMap && (
+        <BottomNav forceVisible={immersiveRiderJobs} forceDark={immersiveRiderJobs} />
+      )}
     </div>
   );
 }

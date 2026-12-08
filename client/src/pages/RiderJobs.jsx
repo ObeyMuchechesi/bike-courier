@@ -139,8 +139,8 @@ export default function RiderJobs() {
   const freeLeft = Math.max(0, (fees?.freeBids ?? 20) - (user.totalBids || 0));
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
-      <div className="absolute inset-0">
+    <div className="rider-jobs-map relative h-full w-full overflow-hidden bg-[#101114] text-white">
+      <div className="absolute inset-0 z-0">
         <Suspense fallback={<div className="map-loading-surface h-full w-full bg-[#101114]" />}>
           <MapCanvas
             markers={markers}
@@ -149,7 +149,7 @@ export default function RiderJobs() {
             radiusKm={position ? radius : undefined}
             location={position}
             showControls
-            className="h-full w-full"
+            className="h-full w-full rider-dark-map"
           />
         </Suspense>
       </div>
@@ -222,8 +222,8 @@ export default function RiderJobs() {
         )}
       </div>
 
-      <div className="absolute inset-x-0 bottom-[4.25rem] z-30 md:bottom-0 lg:bottom-4 lg:left-auto lg:right-4 lg:top-24 lg:w-[25rem]">
-        <div className="map-sheet mx-auto flex max-h-[52dvh] w-full animate-sheet-up flex-col rounded-t-3xl border border-white/10 bg-[#121316] text-white shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
+      <div className="absolute inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 lg:inset-x-auto lg:bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:left-auto lg:right-4 lg:top-4 lg:w-[25rem]">
+        <div className="map-sheet mx-auto flex h-[50dvh] max-h-[50dvh] w-full animate-sheet-up flex-col rounded-t-3xl border border-white/10 bg-[#121316] text-white shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
           <div className="flex justify-center pt-2.5 lg:hidden">
             <div className="h-1 w-10 rounded-full bg-gray-600" />
           </div>

@@ -350,6 +350,55 @@
   .map-loading-surface {
     background: #e6ecf1 !important;
   }
+}
+
+.rider-dark-map .leaflet-tile {
+  filter: brightness(0.72) invert(1) contrast(2) hue-rotate(205deg) saturate(0.55) brightness(0.82);
+}
+
+.rider-jobs-map .map-chrome,
+.rider-jobs-map .map-sheet,
+.rider-jobs-map .map-control {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  background-color: rgba(18, 19, 22, 0.95) !important;
+  color: #e5e7eb !important;
+}
+
+.rider-jobs-map .map-sheet .text-white,
+.rider-jobs-map .map-sheet .text-gray-200,
+.rider-jobs-map .map-chrome .text-white,
+.rider-jobs-map .map-chrome .text-gray-200 {
+  color: #f9fafb !important;
+}
+
+.rider-jobs-map .map-sheet .text-gray-400,
+.rider-jobs-map .map-sheet .text-gray-500,
+.rider-jobs-map .map-chrome .text-gray-400,
+.rider-jobs-map .map-chrome .text-gray-500 {
+  color: #9ca3af !important;
+}
+
+.rider-jobs-map .map-sheet .map-delivery-card {
+  background-color: #1c1d21 !important;
+  color: #f9fafb !important;
+}
+
+.rider-jobs-map .map-sheet .map-delivery-card .text-white {
+  color: #f9fafb !important;
+}
+
+.rider-jobs-map .map-sheet .map-delivery-card .text-gray-400,
+.rider-jobs-map .map-sheet .map-delivery-card .text-gray-500 {
+  color: #9ca3af !important;
+}
+
+.rider-jobs-map .leaflet-control-attribution {
+  color: #cbd5e1;
+  background: rgba(18, 19, 22, 0.8) !important;
+}
+
+.rider-jobs-map .leaflet-control-attribution a {
+  color: #a7f3d0;
 
   .map-control {
     background-color: rgba(255, 255, 255, 0.96) !important;
