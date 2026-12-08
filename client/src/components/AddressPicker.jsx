@@ -1,5 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api/client';
+
+const locationErrorMessage = (code) => {
+  if (code === 1) return 'Location permission was denied. Allow it in your browser settings.';
+  if (code === 2) return 'Could not determine your location. Check device location services and try again.';
+  return 'Location request timed out. Try again.';
+};
 
 /**
  * Address field with OpenStreetMap lookup. A stop is only valid once the user
@@ -12,8 +18,10 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
   const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
+  const [activeIndex, setActiveIndex] = useState(-1);
   const timer = useRef(null);
   const searchRequest = useRef(0);
+  const resultsId = useId();
 
   useEffect(() => {
     setQuery(value?.address || '');
@@ -29,8 +37,10 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
 
   const search = (text) => {
     const requestId = ++searchRequest.current;
+    setLocating(false);
     setQuery(text);
     setError('');
+    setActiveIndex(-1);
     onChange({ address: text, lat: null, lng: null });
     setOpen(true);
     clearTimeout(timer.current);
@@ -67,6 +77,9 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
     searchRequest.current += 1;
     clearTimeout(timer.current);
     setBusy(false);
+    setLocating(false);
+    setError('');
+    setActiveIndex(-1);
     onChange({ address: result.label, lat: result.lat, lng: result.lng });
     setQuery(result.label);
     setResults([]);
@@ -74,10 +87,13 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
   };
 
   const useGps = () => {
-    searchRequest.current += 1;
+    const requestId = ++searchRequest.current;
     clearTimeout(timer.current);
     setBusy(false);
+    setResults([]);
+    setOpen(false);
     if (!navigator.geolocation) {
+      setLocating(false);
       setError('This browser cannot share a location.');
       return;
     }
@@ -88,20 +104,28 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
         let address = '';
+        let addressWarning = '';
         try {
           const { data } = await api.get('/geo/reverse', { params: { lat, lng } });
           address = data.label || '';
         } catch {
-          address = '';
+          addressWarning = 'Location pinned, but its address could not be looked up.';
+        }
+        if (requestId !== searchRequest.current) return;
+        if (!address && !addressWarning) {
+          addressWarning = 'Location pinned, but its address could not be looked up.';
         }
         const finalAddress = address || 'My current location';
         onChange({ address: finalAddress, lat, lng });
         setQuery(finalAddress);
         setOpen(false);
+        setError(addressWarning);
+        setActiveIndex(-1);
         setLocating(false);
       },
-      () => {
-        setError('Location permission was declined.');
+      (error) => {
+        if (requestId !== searchRequest.current) return;
+        setError(locationErrorMessage(error.code));
         setLocating(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }
@@ -128,21 +152,48 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
         value={query}
         onChange={(event) => search(event.target.value)}
         onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setOpen(false);
+          } else if (event.key === 'ArrowDown' && results.length > 0) {
+            event.preventDefault();
+            setOpen(true);
+            setActiveIndex((index) => Math.min(index + 1, results.length - 1));
+          } else if (event.key === 'ArrowUp' && results.length > 0) {
+            event.preventDefault();
+            setActiveIndex((index) => Math.max(index - 1, 0));
+          } else if (event.key === 'Enter' && open && activeIndex >= 0) {
+            event.preventDefault();
+            choose(results[activeIndex]);
+          }
+        }}
         placeholder={placeholder || 'Search an address, suburb or landmark'}
         className={`input ${pinned ? 'ring-emerald-400' : ''}`}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open && (busy || results.length > 0)}
+        aria-controls={resultsId}
+        aria-activedescendant={activeIndex >= 0 ? `${resultsId}-${activeIndex}` : undefined}
         autoComplete="off"
       />
 
       {open && (busy || results.length > 0) && (
-        <ul className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl bg-white p-1 shadow-xl ring-1 ring-slate-200">
-          {busy && <li className="px-3 py-2 text-sm text-slate-500">Searching…</li>}
-          {results.map((result) => (
+        <ul id={resultsId} role="listbox" className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl bg-white p-1 shadow-xl ring-1 ring-slate-200">
+          {busy && <li role="status" className="px-3 py-2 text-sm text-slate-500">Searching…</li>}
+          {results.map((result, index) => (
             <li key={`${result.lat},${result.lng},${result.label}`}>
               <button
+                id={`${resultsId}-${index}`}
                 type="button"
-                onMouseDown={(event) => event.preventDefault()}
+                role="option"
+                aria-selected={activeIndex === index}
+                onPointerDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => choose(result)}
-                className="w-full rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-emerald-50"
+                className={`w-full rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-emerald-50 ${
+                  activeIndex === index ? 'bg-emerald-50' : ''
+                }`}
               >
                 {result.label}
               </button>
@@ -152,9 +203,12 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
       )}
 
       {pinned ? (
-        <p className="mt-1.5 text-xs text-emerald-700">
-          Pinned at {Number(value.lat).toFixed(4)}, {Number(value.lng).toFixed(4)}
-        </p>
+        <div className="mt-1.5 text-xs">
+          <p className="text-emerald-700">
+            Pinned at {Number(value.lat).toFixed(4)}, {Number(value.lng).toFixed(4)}
+          </p>
+          {error && <p role="status" className="mt-1 text-amber-700">{error}</p>}
+        </div>
       ) : (
         <p className={`mt-1.5 text-xs ${error ? 'text-rose-600' : 'text-slate-500'}`}>
           {error || hint || 'Pick a result so riders get an exact pin.'}

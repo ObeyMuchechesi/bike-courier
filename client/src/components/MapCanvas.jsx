@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { Circle, MapContainer, Marker, Polyline, TileLayer, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -11,7 +11,16 @@ const escapeHtml = (value) =>
     return map[char];
   });
 
-const pinIcon = ({ tone = 'brand', label = '', dark = false }) => {
+const pinIcon = ({ tone = 'brand', label = '', dark = false, isCurrentLocation = false }) => {
+  if (isCurrentLocation) {
+    return L.divIcon({
+      className: 'map-pin',
+      iconSize: [42, 56],
+      iconAnchor: [21, 48],
+      html: '<span class="relative grid h-10 w-10 place-items-center rounded-xl border-2 border-[#17243a] bg-white shadow-float"><svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="#111827" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="7" r="3"/><path d="M5.5 20c.5-4 2.7-6 6.5-6s6 2 6.5 6"/></svg></span><span class="absolute left-[17px] top-[43px] h-2.5 w-2.5 rounded-full border-2 border-white bg-blue-500 shadow"></span>',
+    });
+  }
+
   const tones = dark
     ? {
         brand: 'bg-brand-500 text-white',
@@ -36,9 +45,22 @@ const pinIcon = ({ tone = 'brand', label = '', dark = false }) => {
   });
 };
 
-function ViewController({ points, zoom, center, fitBounds }) {
+function ViewController({
+  points,
+  routePath,
+  zoom,
+  center,
+  fitBounds,
+  followLocation,
+  onMapDrag,
+}) {
   const map = useMap();
-  const key = points.map((point) => `${point.lat.toFixed(5)},${point.lng.toFixed(5)}`).join('|');
+  const previousView = useRef(null);
+  const boundsPoints = [
+    ...points.map((point) => [point.lat, point.lng]),
+    ...routePath,
+  ];
+  const key = boundsPoints.map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`).join('|');
 
   useEffect(() => {
     const timer = setTimeout(() => map.invalidateSize(), 80);
@@ -46,22 +68,96 @@ function ViewController({ points, zoom, center, fitBounds }) {
   }, [map]);
 
   useEffect(() => {
-    if (!fitBounds || !points.length) {
-      map.setView(center, zoom);
+    if (!onMapDrag) return undefined;
+    map.on('dragstart', onMapDrag);
+    return () => map.off('dragstart', onMapDrag);
+  }, [map, onMapDrag]);
+
+  useEffect(() => {
+    const centerKey = `${center[0].toFixed(5)},${center[1].toFixed(5)}`;
+    const previous = previousView.current;
+    if (!fitBounds || !boundsPoints.length) {
+      if (followLocation) {
+        const shouldSetView =
+          !previous || previous.fitBounds !== fitBounds || previous.zoom !== zoom;
+        if (shouldSetView) {
+          map.setView(center, zoom);
+        } else if (!previous.followLocation || previous.centerKey !== centerKey) {
+          map.panTo(center, { animate: true, duration: 0.35 });
+        }
+      }
+      previousView.current = { fitBounds, zoom, followLocation, centerKey };
       return;
     }
-    if (points.length === 1) {
-      map.setView([points[0].lat, points[0].lng], zoom);
+    if (boundsPoints.length === 1) {
+      map.setView(boundsPoints[0], zoom);
+      previousView.current = { fitBounds, zoom, followLocation, centerKey };
       return;
     }
-    map.fitBounds(L.latLngBounds(points.map((point) => [point.lat, point.lng])), {
+    map.fitBounds(L.latLngBounds(boundsPoints), {
       padding: [52, 52],
       maxZoom: 15,
     });
+    previousView.current = { fitBounds, zoom, followLocation, centerKey };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitBounds, key, map, zoom, center[0], center[1]]);
+  }, [fitBounds, followLocation, key, map, zoom, center[0], center[1]]);
 
   return null;
+}
+
+function MapControls({ zoom, location, onLocate }) {
+  const map = useMap();
+  const preventMapGesture = (event) => event.stopPropagation();
+
+  return (
+    <div
+      className="pointer-events-none absolute bottom-3 right-3 z-[1000] flex flex-col gap-2"
+      onMouseDown={preventMapGesture}
+      onTouchStart={preventMapGesture}
+    >
+      <div className="pointer-events-auto overflow-hidden rounded-xl border border-white/10 bg-[#1c1c1e]/95 text-white shadow-xl">
+        <button
+          type="button"
+          aria-label="Zoom in"
+          onClick={() => map.zoomIn()}
+          className="grid h-11 w-11 place-items-center text-xl font-semibold hover:bg-white/10"
+        >
+          +
+        </button>
+        <div className="mx-2 border-t border-white/10" />
+        <button
+          type="button"
+          aria-label="Zoom out"
+          onClick={() => map.zoomOut()}
+          className="grid h-11 w-11 place-items-center text-xl font-semibold hover:bg-white/10"
+        >
+          −
+        </button>
+      </div>
+      {location && (
+        <button
+          type="button"
+          aria-label="Center map on current location"
+          title="Center map on current location"
+          onClick={() => {
+            onLocate?.();
+            map.flyTo(
+              [location.lat, location.lng],
+              Math.max(map.getZoom(), zoom),
+              { duration: 0.45 }
+            );
+          }}
+          className="pointer-events-auto grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-[#1c1c1e]/95 text-white shadow-xl hover:bg-white/10"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5" aria-hidden="true">
+            <circle cx="12" cy="12" r="7" />
+            <circle cx="12" cy="12" r="2.5" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" strokeLinecap="round" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -79,6 +175,12 @@ export default function MapCanvas({
   dark = false,
   fitBounds = true,
   routeCoordinates = [],
+  location,
+  locationAccuracy,
+  showControls = false,
+  followLocation = true,
+  onLocate,
+  onMapDrag,
 }) {
   const points = markers.filter((marker) => Number.isFinite(marker.lat) && Number.isFinite(marker.lng));
   const fallback = center || [HARARE[0], HARARE[1]];
@@ -101,7 +203,27 @@ export default function MapCanvas({
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           maxZoom={19}
         />
-        <ViewController points={points} zoom={zoom} center={fallback} fitBounds={fitBounds} />
+        <ViewController
+          points={points}
+          routePath={routePath}
+          zoom={zoom}
+          center={fallback}
+          fitBounds={fitBounds}
+          followLocation={followLocation}
+          onMapDrag={onMapDrag}
+        />
+        {location && Number.isFinite(locationAccuracy) && locationAccuracy > 0 && locationAccuracy <= 1000 && (
+          <Circle
+            center={[location.lat, location.lng]}
+            radius={locationAccuracy}
+            pathOptions={{
+              color: dark ? '#60a5fa' : '#2563eb',
+              weight: 1,
+              fillColor: dark ? '#60a5fa' : '#2563eb',
+              fillOpacity: 0.12,
+            }}
+          />
+        )}
         {routePath.length > 1 && (
           <Polyline
             positions={routePath}
@@ -129,6 +251,7 @@ export default function MapCanvas({
             eventHandlers={onSelect ? { click: () => onSelect(marker) } : undefined}
           />
         ))}
+        {showControls && <MapControls zoom={zoom} location={location} onLocate={onLocate} />}
       </MapContainer>
     </div>
   );

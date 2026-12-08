@@ -287,7 +287,7 @@ export default function PostDelivery() {
           {mapMarkers.length > 0 && (
             <div className="overflow-hidden rounded-2xl ring-1 ring-slate-200">
               <Suspense fallback={<div className="h-[240px] w-full bg-slate-100" />}>
-                <MapCanvas markers={mapMarkers} height={240} zoom={14} />
+                <MapCanvas markers={mapMarkers} height={240} zoom={14} showControls />
               </Suspense>
               <div className="flex gap-4 bg-white px-3 py-2 text-[11px] text-slate-500">
                 {mapMarkers.some((marker) => marker.id === 'pickup') && (

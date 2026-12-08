@@ -127,6 +127,8 @@ export default function RiderJobs() {
             zoom={14}
             radiusKm={position ? radius : undefined}
             dark
+            location={position}
+            showControls
             className="h-full w-full"
           />
         </Suspense>

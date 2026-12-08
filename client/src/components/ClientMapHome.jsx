@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { CATEGORY_OPTIONS, statusLabel } from '../lib/format';
@@ -38,6 +38,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [livePosition, setLivePosition] = useState(null);
   const [locationError, setLocationError] = useState('');
+  const [followLocation, setFollowLocation] = useState(true);
   const pickupAddress = livePosition
     ? 'Your current location'
     : user.location?.address ||
@@ -66,7 +67,11 @@ export default function ClientMapHome({ deliveries, error, user }) {
           setLocationError('The device returned an invalid location. Showing the saved or default map area.');
           return;
         }
-        setLivePosition({ lat: coords.latitude, lng: coords.longitude });
+        setLivePosition({
+          lat: coords.latitude,
+          lng: coords.longitude,
+          accuracy: coords.accuracy,
+        });
         setLocationError('');
       },
       (error) => setLocationError(locationErrorMessage(error.code)),
@@ -86,6 +91,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
         tone: 'brand',
         label: 'You',
         title: 'Your live location',
+        isCurrentLocation: true,
       });
     } else if (user.location) {
       const lat = Number(user.location.lat);
@@ -117,6 +123,9 @@ export default function ClientMapHome({ deliveries, error, user }) {
     return pins;
   }, [deliveries, livePosition, user.location]);
 
+  const stopFollowing = useCallback(() => setFollowLocation(false), []);
+  const resumeFollowing = useCallback(() => setFollowLocation(true), []);
+
   const openDelivery = (delivery) =>
     delivery.status === 'bidding' ? `/bids/${delivery._id}` : `/deliveries/${delivery._id}`;
 
@@ -130,6 +139,12 @@ export default function ClientMapHome({ deliveries, error, user }) {
             zoom={15}
             dark
             fitBounds={false}
+            location={livePosition}
+            locationAccuracy={livePosition?.accuracy}
+            showControls
+            followLocation={followLocation}
+            onLocate={resumeFollowing}
+            onMapDrag={stopFollowing}
             onSelect={setSelectedPin}
           />
         </Suspense>

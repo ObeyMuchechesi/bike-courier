@@ -508,6 +508,7 @@ export default function DeliveryDetail() {
                       routeCoordinates={roadRoute?.coordinates}
                       height={240}
                       zoom={14}
+                      showControls
                     />
                   </Suspense>
                 </div>
