@@ -110,6 +110,10 @@ export default function Dashboard() {
 
   const load = useCallback(async () => {
     if (requestInFlight.current) return;
+    if (user.role === 'rider' && user.riderVerification?.status !== 'verified') {
+      setLoading(false);
+      return;
+    }
     requestInFlight.current = true;
     try {
       setError('');
@@ -137,9 +141,10 @@ export default function Dashboard() {
       requestInFlight.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user.role, locationKey]);
+  }, [user.role, locationKey, user.riderVerification?.status]);
 
   useEffect(() => {
+    if (user.role === 'rider' && user.riderVerification?.status !== 'verified') return undefined;
     load();
     const refreshWhenActive = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) load();
@@ -154,7 +159,7 @@ export default function Dashboard() {
       window.removeEventListener('online', refreshWhenActive);
       document.removeEventListener('visibilitychange', refreshWhenActive);
     };
-  }, [load]);
+  }, [load, user.role, user.riderVerification?.status]);
 
   if (loading) return <Loader label="Loading your dashboard…" />;
 
@@ -189,6 +194,33 @@ export default function Dashboard() {
 
   if (user.role === 'client') {
     return <ClientMapHome deliveries={deliveries} error={error} user={user} />;
+  }
+
+  if (user.role === 'rider' && user.riderVerification?.status !== 'verified') {
+    const submitted = ['pending', 'rejected'].includes(user.riderVerification?.status);
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
+        <PageHeader
+          eyebrow={`Hello, ${user.name.split(' ')[0]}`}
+          title={submitted ? 'Rider verification in progress' : 'Verify your rider account'}
+          description={
+            submitted
+              ? 'Your job feed will unlock once an admin has reviewed your details.'
+              : 'Submit your ID number, bike registration and rider photo to start receiving jobs.'
+          }
+        />
+        <Notice tone={user.riderVerification?.status === 'rejected' ? 'warning' : 'info'}>
+          {user.riderVerification?.status === 'rejected'
+            ? `Your application was not approved. ${user.riderVerification.rejectionReason || 'Please review your details and resubmit.'}`
+            : submitted
+              ? 'Waiting for verification. You cannot browse or bid on jobs yet.'
+              : 'Verification is required before you can browse or bid on jobs.'}
+        </Notice>
+        <Link to="/rider/verification" className="btn-primary inline-flex">
+          {user.riderVerification?.status === 'pending' ? 'View verification status' : 'Complete rider verification'}
+        </Link>
+      </div>
+    );
   }
 
   const activeJobs = deliveries.filter((job) => ['assigned', 'picked_up', 'in_transit'].includes(job.status));

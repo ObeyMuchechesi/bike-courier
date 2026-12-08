@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { otpFor } = require('../services/otp');
+const { isWeightHidden } = require('../services/deliveryWeight');
 
 const MAX_WEIGHT_KG = 10;
 
@@ -134,13 +135,15 @@ deliveryRequestSchema.methods.toPublic = function toPublic({ unlocked = false, v
   const assignedId = this.assignedRider?._id || this.assignedRider;
   const isAssigned = viewerId && assignedId && String(assignedId) === viewerId;
   const seeAll = unlocked || isOwner || Boolean(isAssigned);
+  const canSeeContacts = Boolean(isOwner || isAssigned);
+  const weightIsMeasured = !isWeightHidden(this.parcelCategory);
   const stop = (value) =>
     seeAll
       ? {
           address: value.address,
           coordinates: value.coordinates,
-          contactName: value.contactName || '',
-          contactPhone: value.contactPhone || '',
+          contactName: canSeeContacts ? value.contactName || '' : '',
+          contactPhone: canSeeContacts ? value.contactPhone || '' : '',
         }
       : { area: areaOf(value.address) };
 
@@ -161,7 +164,7 @@ deliveryRequestSchema.methods.toPublic = function toPublic({ unlocked = false, v
     foodOrderMode: this.foodOrderMode || 'ready_pickup',
     foodOutletName: seeAll ? this.foodOutletName || '' : '',
     foodItems: this.foodItems || '',
-    weightKg: this.weightKg ?? null,
+    weightKg: weightIsMeasured ? this.weightKg ?? null : null,
     dimensions: this.dimensions
       ? {
           lengthCm: this.dimensions.lengthCm ?? null,
@@ -188,10 +191,23 @@ deliveryRequestSchema.methods.toPublic = function toPublic({ unlocked = false, v
       ? {
           _id: this.assignedRider._id,
           name: this.assignedRider.name,
-          phone: seeAll ? this.assignedRider.phone || '' : '',
+          phone: canSeeContacts ? this.assignedRider.phone || '' : '',
           vehicleType: this.assignedRider.vehicleType || null,
           rating: this.assignedRider.rating,
           totalDeliveries: this.assignedRider.totalDeliveries,
+          verified: this.assignedRider.riderVerification?.status === 'verified',
+          profilePhoto:
+            this.assignedRider.riderVerification?.status === 'verified'
+              ? this.assignedRider.riderVerification.profilePhoto || null
+              : null,
+          vehicleRegistration:
+            this.assignedRider.riderVerification?.status === 'verified'
+              ? this.assignedRider.riderVerification.vehicleRegistration || ''
+              : '',
+          bikeFeatures:
+            this.assignedRider.riderVerification?.status === 'verified'
+              ? this.assignedRider.riderVerification.bikeFeatures || []
+              : [],
         }
       : this.assignedRider || null,
     acceptedBid: this.acceptedBid || null,
@@ -200,7 +216,7 @@ deliveryRequestSchema.methods.toPublic = function toPublic({ unlocked = false, v
           _id: this.client._id,
           name: this.client.name,
           rating: this.client.rating,
-          phone: seeAll ? this.client.phone || '' : '',
+          phone: canSeeContacts ? this.client.phone || '' : '',
         }
       : this.client || null,
     pickupPhoto: this.pickupPhoto || null,

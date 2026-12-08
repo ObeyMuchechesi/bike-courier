@@ -11,6 +11,8 @@ const Fleet = require('../models/Fleet');
 const SafetyEvent = require('../models/SafetyEvent');
 const AuthSession = require('../models/AuthSession');
 const NotificationSubscription = require('../models/NotificationSubscription');
+const Media = require('../models/Media');
+const FleetVehicle = require('../models/FleetVehicle');
 const { auth } = require('../middleware/auth');
 const { toAmount } = require('../services/money');
 
@@ -41,7 +43,12 @@ router.get('/overview', auth('superadmin'), async (req, res, next) => {
       User.countDocuments({ role: 'client' }),
       User.countDocuments({ role: 'rider' }),
       User.countDocuments({ role: 'fleet_owner' }),
-      User.countDocuments({ role: 'rider', isAvailable: true, isBlocked: false }),
+      User.countDocuments({
+        role: 'rider',
+        isAvailable: true,
+        isBlocked: false,
+        'riderVerification.status': 'verified',
+      }),
       Fleet.countDocuments({}),
       DeliveryRequest.aggregate([
         {
@@ -206,6 +213,124 @@ router.get('/users', async (req, res, next) => {
         balance: balanceByUser.get(String(user._id)) || 0,
       })),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/rider-verifications', async (req, res, next) => {
+  try {
+    const riders = await User.find({
+      role: 'rider',
+      'riderVerification.status': 'pending',
+    })
+      .select(
+        'name email phone vehicleType riderVerification.vehicleRegistration riderVerification.idNumber riderVerification.bikeDetails riderVerification.bikeFeatures riderVerification.profilePhoto riderVerification.bikePhoto riderVerification.submittedAt'
+      )
+      .select('+riderVerification.idNumber')
+      .populate('riderVerification.profilePhoto', '_id kind')
+      .populate('riderVerification.bikePhoto', '_id kind')
+      .sort({ 'riderVerification.submittedAt': 1 })
+      .limit(100);
+
+    res.json({
+      riders: riders.map((rider) => ({
+        _id: rider._id,
+        name: rider.name,
+        email: rider.email,
+        phone: rider.phone || '',
+        vehicleType: rider.vehicleType || null,
+        idNumber: rider.riderVerification?.idNumber || '',
+        vehicleRegistration: rider.riderVerification?.vehicleRegistration || '',
+        bikeDetails: rider.riderVerification?.bikeDetails || '',
+        bikeFeatures: rider.riderVerification?.bikeFeatures || [],
+        profilePhoto: rider.riderVerification?.profilePhoto?._id || null,
+        bikePhoto: rider.riderVerification?.bikePhoto?._id || null,
+        submittedAt: rider.riderVerification?.submittedAt || null,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/rider-verifications/:id', async (req, res, next) => {
+  try {
+    const status = String(req.body.status || '');
+    if (!['verified', 'rejected'].includes(status)) {
+      return res.status(400).json({
+        error: 'BAD_STATUS',
+        message: 'Choose whether to verify or reject this rider.',
+      });
+    }
+
+    const rider = await User.findOne({ _id: req.params.id, role: 'rider' }).select(
+      '+riderVerification.idNumber'
+    );
+    if (!rider) return res.status(404).json({ error: 'NOT_FOUND', message: 'Rider not found.' });
+    if (rider.riderVerification?.status !== 'pending') {
+      return res.status(409).json({
+        error: 'NOT_PENDING',
+        message: 'This rider no longer has a pending verification request.',
+      });
+    }
+
+    const rejectionReason = String(req.body.reason || '').trim();
+    if (status === 'rejected' && rejectionReason.length < 3) {
+      return res.status(400).json({
+        error: 'REASON_REQUIRED',
+        message: 'Enter a short reason so the rider knows what to correct.',
+      });
+    }
+
+    if (status === 'verified') {
+      const verification = rider.riderVerification;
+      const managedVehicle =
+        rider.fleet && rider.fleetVehicle && rider.fleetStatus === 'active'
+          ? await FleetVehicle.findOne({
+              _id: rider.fleetVehicle,
+              fleet: rider.fleet,
+              assignedRider: rider._id,
+              isActive: true,
+            }).select('registration vehicleType')
+          : null;
+      if (rider.fleet && rider.fleetVehicle && rider.fleetStatus === 'active' && !managedVehicle) {
+        return res.status(409).json({
+          error: 'FLEET_VEHICLE_UNAVAILABLE',
+          message: 'The fleet-assigned bike is no longer active. Ask the rider to resubmit after reassignment.',
+        });
+      }
+      const photoExists = await Media.exists({
+        _id: verification.profilePhoto,
+        owner: rider._id,
+        kind: 'rider_photo',
+        delivery: null,
+      });
+      if (
+        !verification.idNumber ||
+        !verification.profilePhoto ||
+        !photoExists ||
+        (managedVehicle
+          ? managedVehicle.vehicleType !== 'bicycle' &&
+            verification.vehicleRegistration !== managedVehicle.registration
+          : rider.vehicleType !== 'bicycle' && !verification.vehicleRegistration)
+      ) {
+        return res.status(409).json({
+          error: 'INCOMPLETE_VERIFICATION',
+          message: 'The rider must provide an ID number, rider photo, and bike registration before approval.',
+        });
+      }
+    } else {
+      rider.isAvailable = false;
+    }
+
+    rider.riderVerification.status = status;
+    rider.riderVerification.reviewedAt = new Date();
+    rider.riderVerification.reviewedBy = req.user._id;
+    rider.riderVerification.rejectionReason = status === 'rejected' ? rejectionReason : '';
+    await rider.save();
+
+    res.json({ user: rider.toPublic() });
   } catch (err) {
     next(err);
   }

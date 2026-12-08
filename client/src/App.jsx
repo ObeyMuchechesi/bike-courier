@@ -17,6 +17,7 @@ import Admin from './pages/Admin';
 import FleetDashboard from './pages/FleetDashboard';
 import FleetInvitation from './pages/FleetInvitation';
 import SuperAdmin from './pages/SuperAdmin';
+import RiderVerification from './pages/RiderVerification';
 import InstallPrompt from './pwa/InstallPrompt';
 
 function Protected({ roles, children }) {
@@ -65,6 +66,14 @@ export default function App() {
           element={
             <Protected roles={['rider']}>
               <Dashboard />
+            </Protected>
+          }
+        />
+        <Route
+          path="/rider/verification"
+          element={
+            <Protected roles={['rider']}>
+              <RiderVerification />
             </Protected>
           }
         />

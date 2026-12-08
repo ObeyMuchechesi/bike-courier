@@ -1,5 +1,26 @@
 const mongoose = require('mongoose');
 
+const riderVerificationSchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: ['not_submitted', 'pending', 'verified', 'rejected'],
+      default: 'not_submitted',
+    },
+    idNumber: { type: String, trim: true, maxlength: 60, select: false },
+    vehicleRegistration: { type: String, trim: true, uppercase: true, maxlength: 30 },
+    bikeDetails: { type: String, trim: true, maxlength: 120 },
+    bikeFeatures: [{ type: String, trim: true, maxlength: 40 }],
+    profilePhoto: { type: mongoose.Schema.Types.ObjectId, ref: 'Media' },
+    bikePhoto: { type: mongoose.Schema.Types.ObjectId, ref: 'Media' },
+    submittedAt: Date,
+    reviewedAt: Date,
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    rejectionReason: { type: String, trim: true, maxlength: 500 },
+  },
+  { _id: false }
+);
+
 const pointSchema = new mongoose.Schema(
   {
     type: { type: String, enum: ['Point'], default: 'Point' },
@@ -38,6 +59,7 @@ const userSchema = new mongoose.Schema(
     fleet: { type: mongoose.Schema.Types.ObjectId, ref: 'Fleet', index: true },
     fleetVehicle: { type: mongoose.Schema.Types.ObjectId, ref: 'FleetVehicle' },
     fleetStatus: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    riderVerification: { type: riderVerificationSchema, default: undefined },
     lastLoginAt: Date,
   },
   { timestamps: true }
@@ -48,6 +70,8 @@ userSchema.index({ role: 1 }, { unique: true, partialFilterExpression: { role: '
 
 userSchema.methods.toPublic = function toPublic() {
   const coords = this.location?.coordinates;
+  const verification = this.riderVerification;
+  const verifiedRider = this.role === 'rider' && verification?.status === 'verified';
   return {
     _id: this._id,
     name: this.name,
@@ -58,7 +82,7 @@ userSchema.methods.toPublic = function toPublic() {
     carrierCapacityKg: this.carrierCapacityKg ?? 5,
     hasInsulatedBox: Boolean(this.hasInsulatedBox),
     hasPhoneMount: Boolean(this.hasPhoneMount),
-    isAvailable: this.isAvailable,
+    isAvailable: this.role === 'rider' ? Boolean(verifiedRider && this.isAvailable) : this.isAvailable,
     returnTripEnabled: Boolean(this.returnTripEnabled),
     isBlocked: this.isBlocked,
     rating: this.rating,
@@ -68,6 +92,20 @@ userSchema.methods.toPublic = function toPublic() {
     fleet: this.fleet || null,
     fleetVehicle: this.fleetVehicle || null,
     fleetStatus: this.fleetStatus || 'active',
+    riderVerification:
+      this.role === 'rider'
+        ? {
+            status: verification?.status || 'not_submitted',
+            submittedAt: verification?.submittedAt || null,
+            rejectionReason:
+              verification?.status === 'rejected' ? verification.rejectionReason || '' : '',
+            vehicleRegistration: verifiedRider ? verification.vehicleRegistration || '' : '',
+            bikeDetails: verifiedRider ? verification.bikeDetails || '' : '',
+            bikeFeatures: verifiedRider ? verification.bikeFeatures || [] : [],
+            profilePhoto: verifiedRider ? verification.profilePhoto || null : null,
+            bikePhoto: verifiedRider ? verification.bikePhoto || null : null,
+          }
+        : undefined,
     location: coords?.length === 2 ? { lat: coords[1], lng: coords[0] } : null,
     lastLocationUpdate: this.lastLocationUpdate || null,
     createdAt: this.createdAt,

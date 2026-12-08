@@ -36,6 +36,12 @@ export default function PostDelivery() {
   const { user } = useAuth();
   const [pickup, setPickup] = useState(emptyStop);
   const [dropoff, setDropoff] = useState(emptyStop);
+  const [pickupDetails, setPickupDetails] = useState('');
+  const [dropoffDetails, setDropoffDetails] = useState('');
+  const [pickupContactName, setPickupContactName] = useState('');
+  const [pickupContactPhone, setPickupContactPhone] = useState('');
+  const [dropoffContactName, setDropoffContactName] = useState('');
+  const [dropoffContactPhone, setDropoffContactPhone] = useState('');
   const [quote, setQuote] = useState(null);
   const [quoteError, setQuoteError] = useState('');
   const [error, setError] = useState('');
@@ -93,6 +99,17 @@ export default function PostDelivery() {
 
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
 
+  useEffect(() => {
+    if (user?.name) {
+      setPickupContactName((current) => current || user.name);
+      setDropoffContactName((current) => current || user.name);
+    }
+    if (user?.phone) {
+      setPickupContactPhone((current) => current || user.phone);
+      setDropoffContactPhone((current) => current || user.phone);
+    }
+  }, [user?.name, user?.phone]);
+
   const submit = async (event) => {
     event.preventDefault();
     setError('');
@@ -105,12 +122,17 @@ export default function PostDelivery() {
       setError('Pick the dropoff address from the search results so it can be mapped.');
       return;
     }
-    if (!(Number(form.weightKg) > 0)) {
+    const fixedWeightCategory = ['food', 'medicine'].includes(form.parcelCategory);
+    if (!fixedWeightCategory && !(Number(form.weightKg) > 0)) {
       setError('Enter the parcel weight in kilograms.');
       return;
     }
-    if (Number(form.weightKg) > MAX_WEIGHT_KG) {
+    if (!fixedWeightCategory && Number(form.weightKg) > MAX_WEIGHT_KG) {
       setError(`Bikes carry up to ${MAX_WEIGHT_KG} kg. Split the load or use a van.`);
+      return;
+    }
+    if (pickupContactPhone.replace(/\D/g, '').length < 10 || dropoffContactPhone.replace(/\D/g, '').length < 10) {
+      setError('Enter a reachable phone number for both pickup and drop-off contacts.');
       return;
     }
     if (form.parcelCategory === 'food' && form.foodOutletName.trim().length < 2) {
@@ -141,12 +163,22 @@ export default function PostDelivery() {
         foodOrderMode: form.foodOrderMode,
         foodOutletName: form.foodOutletName,
         foodItems: form.foodItems,
-        weightKg: Number(form.weightKg),
+        weightKg: fixedWeightCategory ? 1 : Number(form.weightKg),
         dimensions,
         isFragile: form.isFragile,
         requiresInsulatedBag: form.requiresInsulatedBag,
-        pickup: { address: pickup.address, coordinates: { lat: pickup.lat, lng: pickup.lng } },
-        dropoff: { address: dropoff.address, coordinates: { lat: dropoff.lat, lng: dropoff.lng } },
+        pickup: {
+          address: [pickupDetails.trim(), pickup.address].filter(Boolean).join(', '),
+          coordinates: { lat: pickup.lat, lng: pickup.lng },
+          contactName: pickupContactName,
+          contactPhone: pickupContactPhone,
+        },
+        dropoff: {
+          address: [dropoffDetails.trim(), dropoff.address].filter(Boolean).join(', '),
+          coordinates: { lat: dropoff.lat, lng: dropoff.lng },
+          contactName: dropoffContactName,
+          contactPhone: dropoffContactPhone,
+        },
       });
       navigate(`/bids/${data.delivery._id}`);
     } catch (err) {
@@ -274,7 +306,8 @@ export default function PostDelivery() {
           )}
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+            {!['food', 'medicine'].includes(form.parcelCategory) && (
+              <div>
               <label className="label" htmlFor="weight">
                 Weight (kg)
               </label>
@@ -291,8 +324,9 @@ export default function PostDelivery() {
                 required
               />
               <p className="mt-1 text-xs text-slate-500">Bike limit: {MAX_WEIGHT_KG} kg.</p>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
+              </div>
+            )}
+            <div className={`grid grid-cols-3 gap-2 ${['food', 'medicine'].includes(form.parcelCategory) ? 'sm:col-span-2' : ''}`}>
               {[
                 ['lengthCm', 'L'],
                 ['widthCm', 'W'],
@@ -363,13 +397,39 @@ export default function PostDelivery() {
             value={pickup}
             onChange={setPickup}
             placeholder="Search the pickup address"
+            location={user?.location}
+            hint="Choose an OpenStreetMap result or pin. Map coverage varies; add a house number or landmark below if it is missing."
           />
+          <label>
+            <span className="label" htmlFor="pickup-details">Pickup house number, unit or landmark (optional)</span>
+            <input
+              id="pickup-details"
+              value={pickupDetails}
+              onChange={(event) => setPickupDetails(event.target.value)}
+              className="input"
+              maxLength={150}
+              placeholder="e.g. House 14, blue gate, Unit 3"
+            />
+          </label>
           <AddressPicker
             label="Dropoff"
             value={dropoff}
             onChange={setDropoff}
             placeholder="Search the dropoff address"
+            location={user?.location}
+            hint="Search the address or choose the map pin. Add a house number or landmark below for the rider."
           />
+          <label>
+            <span className="label" htmlFor="dropoff-details">Drop-off house number, unit or landmark (optional)</span>
+            <input
+              id="dropoff-details"
+              value={dropoffDetails}
+              onChange={(event) => setDropoffDetails(event.target.value)}
+              className="input"
+              maxLength={150}
+              placeholder="e.g. House 14, blue gate, Unit 3"
+            />
+          </label>
           {mapMarkers.length > 0 && (
             <div className="overflow-hidden rounded-2xl ring-1 ring-slate-200">
               <Suspense fallback={<div className="h-[240px] w-full bg-slate-100" />}>
@@ -398,6 +458,39 @@ export default function PostDelivery() {
             </div>
           )}
           {quoteError && <Notice tone="warning">{quoteError}</Notice>}
+        </div>
+
+        <div className="card space-y-4 p-6">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Pickup and drop-off contacts</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              These phone numbers are visible only to you and the rider after a bid is accepted.
+            </p>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div className="space-y-3">
+              <h3 className="text-sm font-semibold text-slate-800">Pickup contact</h3>
+              <label>
+                <span className="label" htmlFor="pickup-contact-name">Name (optional)</span>
+                <input id="pickup-contact-name" value={pickupContactName} onChange={(event) => setPickupContactName(event.target.value)} className="input" maxLength={80} />
+              </label>
+              <label>
+                <span className="label" htmlFor="pickup-contact-phone">Phone number</span>
+                <input id="pickup-contact-phone" type="tel" value={pickupContactPhone} onChange={(event) => setPickupContactPhone(event.target.value)} className="input" autoComplete="tel" required />
+              </label>
+            </div>
+            <div className="space-y-3">
+              <h3 className="text-sm font-semibold text-slate-800">Drop-off contact</h3>
+              <label>
+                <span className="label" htmlFor="dropoff-contact-name">Name (optional)</span>
+                <input id="dropoff-contact-name" value={dropoffContactName} onChange={(event) => setDropoffContactName(event.target.value)} className="input" maxLength={80} />
+              </label>
+              <label>
+                <span className="label" htmlFor="dropoff-contact-phone">Phone number</span>
+                <input id="dropoff-contact-phone" type="tel" value={dropoffContactPhone} onChange={(event) => setDropoffContactPhone(event.target.value)} className="input" autoComplete="tel" required />
+              </label>
+            </div>
+          </div>
         </div>
 
         <div className="card space-y-4 p-6">

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 
-export default function DeliveryPhoto({ id, alt = 'Delivery proof photo' }) {
+export default function DeliveryPhoto({ id, alt = 'Delivery proof photo', className = 'h-24 w-full' }) {
   const [url, setUrl] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -26,10 +26,10 @@ export default function DeliveryPhoto({ id, alt = 'Delivery proof photo' }) {
   }, [id]);
 
   if (failed) {
-    return <div className="grid h-24 w-full place-items-center rounded-lg bg-slate-100 text-xs text-slate-500">Photo unavailable</div>;
+    return <div className={`grid place-items-center rounded-lg bg-slate-100 text-xs text-slate-500 ${className}`}>Photo unavailable</div>;
   }
   if (!url) {
-    return <div className="h-24 w-full animate-pulse rounded-lg bg-slate-100" />;
+    return <div className={`animate-pulse rounded-lg bg-slate-100 ${className}`} />;
   }
-  return <img src={url} alt={alt} className="h-24 w-full rounded-lg object-cover ring-1 ring-slate-200" />;
+  return <img src={url} alt={alt} className={`rounded-lg object-cover ring-1 ring-slate-200 ${className}`} />;
 }

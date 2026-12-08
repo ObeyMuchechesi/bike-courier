@@ -9,6 +9,10 @@ router.get('/search', auth('client'), async (req, res, next) => {
     const results = await geo.search(req.query.q, {
       limit: Math.min(8, Number(req.query.limit) || 5),
       country: String(req.query.country || 'zw').toLowerCase(),
+      near:
+        Number.isFinite(Number(req.query.lat)) && Number.isFinite(Number(req.query.lng))
+          ? { lat: Number(req.query.lat), lng: Number(req.query.lng) }
+          : undefined,
     });
     res.json({ results });
   } catch (err) {

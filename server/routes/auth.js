@@ -1,6 +1,8 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const Bid = require('../models/Bid');
+const DeliveryRequest = require('../models/DeliveryRequest');
 const Fleet = require('../models/Fleet');
 const wallet = require('../services/wallet');
 const paynow = require('../services/paynow');
@@ -214,6 +216,12 @@ router.patch('/me', auth(), async (req, res, next) => {
     const { name, phone, vehicleType, carrierCapacityKg, hasInsulatedBox, hasPhoneMount, isAvailable, returnTripEnabled, location } =
       req.body || {};
     const user = req.user;
+    const verifiedBeforeUpdate = user.riderVerification?.status === 'verified';
+    const identityChanged =
+      user.role === 'rider' &&
+      ((name !== undefined && String(name).trim() !== user.name) ||
+        (phone !== undefined && normalizePhone(phone) !== (user.phone || '')) ||
+        (vehicleType !== undefined && vehicleType !== user.vehicleType));
     const fleetManagesVehicle =
       user.role === 'rider' && user.fleet && user.fleetVehicle && user.fleetStatus === 'active';
     if (
@@ -243,7 +251,15 @@ router.patch('/me', auth(), async (req, res, next) => {
     }
     if (hasInsulatedBox !== undefined && user.role === 'rider') user.hasInsulatedBox = Boolean(hasInsulatedBox);
     if (hasPhoneMount !== undefined && user.role === 'rider') user.hasPhoneMount = Boolean(hasPhoneMount);
-    if (isAvailable !== undefined && user.role === 'rider') user.isAvailable = Boolean(isAvailable);
+    if (isAvailable !== undefined && user.role === 'rider') {
+      if (isAvailable && user.riderVerification?.status !== 'verified') {
+        const error = new Error('Submit your rider verification details before going online.');
+        error.status = 403;
+        error.code = 'RIDER_VERIFICATION_REQUIRED';
+        throw error;
+      }
+      user.isAvailable = Boolean(isAvailable);
+    }
     if (returnTripEnabled !== undefined && user.role === 'rider') {
       user.returnTripEnabled = Boolean(returnTripEnabled);
     }
@@ -258,7 +274,35 @@ router.patch('/me', auth(), async (req, res, next) => {
       user.lastLocationUpdate = locationUpdatedAt;
     }
 
+    if (verifiedBeforeUpdate && identityChanged) {
+      user.riderVerification.status = 'not_submitted';
+      user.riderVerification.reviewedAt = null;
+      user.riderVerification.reviewedBy = null;
+      user.riderVerification.rejectionReason = '';
+      user.isAvailable = false;
+    }
+
     await user.save();
+    if (verifiedBeforeUpdate && identityChanged) {
+      const pendingBids = await Bid.find({ rider: user._id, status: 'pending' }).select('deliveryRequest');
+      await Bid.updateMany(
+        { rider: user._id, status: 'pending' },
+        { $set: { status: 'withdrawn' } }
+      );
+      const bidCounts = new Map();
+      pendingBids.forEach((bid) => {
+        const id = String(bid.deliveryRequest);
+        bidCounts.set(id, (bidCounts.get(id) || 0) + 1);
+      });
+      await Promise.all(
+        [...bidCounts].map(([deliveryId, count]) =>
+          DeliveryRequest.updateOne(
+            { _id: deliveryId, bidCount: { $gte: count } },
+            { $inc: { bidCount: -count } }
+          )
+        )
+      );
+    }
     res.json({ user: user.toPublic() });
   } catch (err) {
     next(err);

@@ -555,6 +555,14 @@ export default function DeliveryDetail() {
                       Open in Maps
                     </a>
                   )}
+                  {delivery.pickup?.contactName && (
+                    <p className="mt-1 text-xs text-slate-600">Contact: {delivery.pickup.contactName}</p>
+                  )}
+                  {delivery.pickup?.contactPhone && (
+                    <a href={`tel:${delivery.pickup.contactPhone}`} className="block text-xs font-semibold text-emerald-700">
+                      {delivery.pickup.contactPhone}
+                    </a>
+                  )}
                 </div>
               </div>
               <div className="ml-1.5 h-6 border-l-2 border-dashed border-slate-200" />
@@ -568,6 +576,14 @@ export default function DeliveryDetail() {
                   {delivery.unlocked && dropoffMaps && (
                     <a href={dropoffMaps} target="_blank" rel="noreferrer" className="text-xs font-semibold text-emerald-700 hover:underline">
                       Open in Maps
+                    </a>
+                  )}
+                  {delivery.dropoff?.contactName && (
+                    <p className="mt-1 text-xs text-slate-600">Contact: {delivery.dropoff.contactName}</p>
+                  )}
+                  {delivery.dropoff?.contactPhone && (
+                    <a href={`tel:${delivery.dropoff.contactPhone}`} className="block text-xs font-semibold text-emerald-700">
+                      {delivery.dropoff.contactPhone}
                     </a>
                   )}
                 </div>
@@ -585,10 +601,12 @@ export default function DeliveryDetail() {
                   {delivery.parcelCategory ? CATEGORIES[delivery.parcelCategory] : '—'}
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-400">Weight</dt>
-                <dd className="font-medium text-slate-900">{delivery.weightKg ? `${delivery.weightKg} kg` : '—'}</dd>
-              </div>
+              {!['food', 'medicine'].includes(delivery.parcelCategory) && (
+                <div>
+                  <dt className="text-xs uppercase tracking-wide text-slate-400">Weight</dt>
+                  <dd className="font-medium text-slate-900">{delivery.weightKg ? `${delivery.weightKg} kg` : '—'}</dd>
+                </div>
+              )}
               <div>
                 <dt className="text-xs uppercase tracking-wide text-slate-400">Size</dt>
                 <dd className="font-medium text-slate-900">{delivery.dimensionsLabel || '—'}</dd>
@@ -791,9 +809,15 @@ export default function DeliveryDetail() {
 
             {!delivery.unlocked && isRider && (
               <div className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-800 ring-1 ring-amber-200">
-                Exact addresses and contact details are hidden. Unlock them once for{' '}
+                Exact route addresses are hidden. Unlock them once for{' '}
                 <strong>{money(fees?.unlock ?? 0.25)}</strong> from your wallet.
+                Stop contact numbers remain private until the client assigns the delivery to you.
               </div>
+            )}
+            {delivery.unlocked && isRider && !assignedToMe && delivery.status === 'bidding' && (
+              <p className="mt-3 text-xs text-slate-500">
+                Stop contact numbers are shown only to the client and assigned rider.
+              </p>
             )}
           </div>
 
@@ -815,10 +839,18 @@ export default function DeliveryDetail() {
                       key={bid._id}
                       className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-slate-200 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <div className="flex items-center gap-3">
-                        <span className="grid h-10 w-10 place-items-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-700">
-                          {bid.rider?.name?.charAt(0) || '?'}
-                        </span>
+                      <div className="flex min-w-0 items-center gap-3">
+                        {bid.rider?.profilePhoto ? (
+                          <DeliveryPhoto
+                            id={bid.rider.profilePhoto}
+                            alt={`${bid.rider.name} rider photo`}
+                            className="h-12 w-12 shrink-0 rounded-full"
+                          />
+                        ) : (
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-700">
+                            {bid.rider?.name?.charAt(0) || '?'}
+                          </span>
+                        )}
                         <div>
                           <p className="font-semibold text-slate-900">{bid.rider?.name || 'Rider'}</p>
                           <p className="text-xs text-slate-500">
@@ -827,6 +859,16 @@ export default function DeliveryDetail() {
                             {bid.rider?.vehicleType ? ` · ${VEHICLES[bid.rider.vehicleType]}` : ''}
                             {bid.rider?.carrierCapacityKg ? ` · ${bid.rider.carrierCapacityKg} kg` : ''}
                           </p>
+                          {bid.rider?.verified && (
+                            <p className="mt-1 text-xs font-semibold text-emerald-700">
+                              Verified · {bid.rider.vehicleRegistration || 'Bike plate not applicable'}
+                            </p>
+                          )}
+                          {bid.rider?.bikeFeatures?.length > 0 && (
+                            <p className="mt-1 text-xs text-slate-500">
+                              Bike features: {bid.rider.bikeFeatures.join(', ').replace(/_/g, ' ')}
+                            </p>
+                          )}
                           {bid.etaMinutes && (
                             <p className="text-xs text-slate-500">Promised ETA: {duration(bid.etaMinutes)}</p>
                           )}
@@ -851,9 +893,17 @@ export default function DeliveryDetail() {
           <div className="card overflow-hidden">
             {delivery.assignedRider && (
               <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-                <span className="grid h-11 w-11 place-items-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">
-                  {delivery.assignedRider.name?.charAt(0) || '?'}
-                </span>
+                {delivery.assignedRider.profilePhoto ? (
+                  <DeliveryPhoto
+                    id={delivery.assignedRider.profilePhoto}
+                    alt={`${delivery.assignedRider.name} rider photo`}
+                    className="h-12 w-12 shrink-0 rounded-full"
+                  />
+                ) : (
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-brand-100 text-sm font-bold text-brand-700">
+                    {delivery.assignedRider.name?.charAt(0) || '?'}
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-900">{delivery.assignedRider.name}</p>
                   <p className="text-xs text-slate-500">
@@ -863,6 +913,16 @@ export default function DeliveryDetail() {
                       ? ` · ${delivery.assignedRider.totalDeliveries} deliveries`
                       : ''}
                   </p>
+                  {delivery.assignedRider.verified && (
+                    <p className="mt-1 text-xs font-semibold text-emerald-700">
+                      Verified · {delivery.assignedRider.vehicleRegistration || 'Bike plate not applicable'}
+                    </p>
+                  )}
+                  {delivery.assignedRider.bikeFeatures?.length > 0 && (
+                    <p className="mt-1 text-xs text-slate-500">
+                      Bike features: {delivery.assignedRider.bikeFeatures.join(', ').replace(/_/g, ' ')}
+                    </p>
+                  )}
                 </div>
                 {delivery.finalAmount ? (
                   <p className="text-lg font-extrabold text-slate-900">{money(delivery.finalAmount)}</p>
@@ -961,7 +1021,7 @@ export default function DeliveryDetail() {
                 </div>
               ) : (
                 <p className="mt-3 text-sm text-slate-600">
-                  Unlock the addresses to see the client's phone number.
+                  The contact phone is shown to the client and the assigned rider only.
                 </p>
               )}
             </div>

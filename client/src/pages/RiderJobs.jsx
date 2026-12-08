@@ -24,7 +24,7 @@ function LocateIcon() {
 
 export default function RiderJobs() {
   const darkTheme = useSystemTheme();
-  const { user, wallet, fees, updateProfile } = useAuth();
+  const { user, wallet, fees, updateProfile, refresh } = useAuth();
   const [jobs, setJobs] = useState([]);
   const [active, setActive] = useState(null);
   const [returnTrip, setReturnTrip] = useState(null);
@@ -49,6 +49,10 @@ export default function RiderJobs() {
 
   const load = useCallback(async () => {
     if (requestInFlight.current) return;
+    if (user?.riderVerification?.status !== 'verified') {
+      setLoading(false);
+      return;
+    }
     requestInFlight.current = true;
     try {
       setError('');
@@ -70,9 +74,10 @@ export default function RiderJobs() {
       requestInFlight.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [radius, locKey]);
+  }, [radius, locKey, user?.riderVerification?.status]);
 
   useEffect(() => {
+    if (user?.riderVerification?.status !== 'verified') return undefined;
     load();
     const refreshWhenActive = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) load();
@@ -87,7 +92,20 @@ export default function RiderJobs() {
       window.removeEventListener('online', refreshWhenActive);
       document.removeEventListener('visibilitychange', refreshWhenActive);
     };
-  }, [load]);
+  }, [load, user?.riderVerification?.status]);
+
+  useEffect(() => {
+    if (user?.role !== 'rider' || user.riderVerification?.status === 'verified') return undefined;
+    const refreshStatus = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) refresh();
+    };
+    const timer = setInterval(refreshStatus, 15000);
+    window.addEventListener('focus', refreshStatus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshStatus);
+    };
+  }, [refresh, user?.role, user?.riderVerification?.status]);
 
   const markers = useMemo(() => {
     const pins = [];
@@ -137,6 +155,25 @@ export default function RiderJobs() {
   };
 
   const freeLeft = Math.max(0, (fees?.freeBids ?? 20) - (user.totalBids || 0));
+
+  if (user?.riderVerification?.status !== 'verified') {
+    return (
+      <div className="grid h-full place-items-center bg-[#101114] p-6 text-white">
+        <div className="max-w-md rounded-3xl border border-white/10 bg-[#17181c] p-7 text-center shadow-xl">
+          <span className="text-4xl" aria-hidden="true">🛡️</span>
+          <h1 className="mt-4 text-xl font-bold">Waiting for rider verification</h1>
+          <p className="mt-2 text-sm leading-relaxed text-gray-300">
+            {user?.riderVerification?.status === 'rejected'
+              ? `Your details need an update. ${user.riderVerification.rejectionReason || ''}`
+              : 'Submit your rider details and wait for admin approval. The job feed will be available after verification.'}
+          </p>
+          <Link to="/rider/verification" className="mt-5 inline-flex rounded-xl bg-brand-500 px-5 py-3 text-sm font-bold text-ink-900">
+            {user?.riderVerification?.status === 'pending' ? 'Check status' : 'Complete verification'}
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="rider-jobs-map relative h-full w-full overflow-hidden bg-[#101114] text-white">

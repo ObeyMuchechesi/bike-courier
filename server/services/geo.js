@@ -52,12 +52,20 @@ const postJson = async (url, body) => {
   return response.json();
 };
 
-const search = async (query, { limit = 5, country = 'zw' } = {}) => {
+const search = async (query, { limit = 5, country = 'zw', near } = {}) => {
   const q = String(query || '').trim();
   if (q.length < 3) return [];
 
+  const latitude = Number(near?.lat);
+  const longitude = Number(near?.lng);
+  const hasBias =
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    Math.abs(latitude) <= 90 &&
+    Math.abs(longitude) <= 180;
+  const biasKey = hasBias ? `${latitude.toFixed(2)}:${longitude.toFixed(2)}` : '';
   const apiKey = geoapifyKey();
-  return cached(`s:${apiKey ? 'geoapify' : 'nominatim'}:${country}:${limit}:${q}`, async () => {
+  return cached(`s:${apiKey ? 'geoapify' : 'nominatim'}:${country}:${limit}:${biasKey}:${q}`, async () => {
     if (apiKey) {
       const params = new URLSearchParams({
         text: q,
@@ -65,6 +73,7 @@ const search = async (query, { limit = 5, country = 'zw' } = {}) => {
         limit: String(limit),
         apiKey,
       });
+      if (hasBias) params.set('bias', `proximity:${longitude},${latitude}`);
       const body = await getJson(`${GEOAPIFY}/autocomplete?${params}`);
       return (Array.isArray(body?.features) ? body.features : [])
         .map((feature) => {
@@ -88,6 +97,12 @@ const search = async (query, { limit = 5, country = 'zw' } = {}) => {
       limit: String(limit),
       countrycodes: country,
     });
+    if (hasBias) {
+      params.set(
+        'viewbox',
+        `${longitude - 0.3},${latitude + 0.3},${longitude + 0.3},${latitude - 0.3}`
+      );
+    }
     const results = await getJson(`${NOMINATIM}/search?${params}`);
     return (Array.isArray(results) ? results : []).map((item) => ({
       label: item.display_name,

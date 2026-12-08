@@ -50,7 +50,24 @@ bidSchema.methods.toPublic = function toPublic() {
           vehicleType: rider.vehicleType,
           carrierCapacityKg: rider.carrierCapacityKg ?? null,
           hasInsulatedBox: Boolean(rider.hasInsulatedBox),
-          phone: rider.phone || '',
+          phone: '',
+          verified: rider.riderVerification?.status === 'verified',
+          profilePhoto:
+            rider.riderVerification?.status === 'verified'
+              ? rider.riderVerification.profilePhoto || null
+              : null,
+          bikePhoto:
+            rider.riderVerification?.status === 'verified'
+              ? rider.riderVerification.bikePhoto || null
+              : null,
+          vehicleRegistration:
+            rider.riderVerification?.status === 'verified'
+              ? rider.riderVerification.vehicleRegistration || ''
+              : '',
+          bikeFeatures:
+            rider.riderVerification?.status === 'verified'
+              ? rider.riderVerification.bikeFeatures || []
+              : [],
         }
       : rider,
     createdAt: this.createdAt,

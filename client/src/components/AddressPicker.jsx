@@ -15,7 +15,7 @@ const locationErrorMessage = (code) => {
  * Address field with OpenStreetMap lookup. A stop is only valid once the user
  * picks a result (or shares their GPS), because every delivery needs coordinates.
  */
-export default function AddressPicker({ label, value, onChange, placeholder, hint }) {
+export default function AddressPicker({ label, value, onChange, placeholder, hint, location }) {
   const [query, setQuery] = useState(value?.address || '');
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
@@ -23,6 +23,7 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
   const [locating, setLocating] = useState(false);
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
   const [pinPickerOpen, setPinPickerOpen] = useState(false);
+  const [deviceCenter, setDeviceCenter] = useState(null);
   const [error, setError] = useState('');
   const [activeIndex, setActiveIndex] = useState(-1);
   const timer = useRef(null);
@@ -61,7 +62,12 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
     timer.current = setTimeout(async () => {
       setBusy(true);
       try {
-        const { data } = await api.get('/geo/search', { params: { q: text } });
+        const params = { q: text };
+        if (Number.isFinite(Number(location?.lat)) && Number.isFinite(Number(location?.lng))) {
+          params.lat = location.lat;
+          params.lng = location.lng;
+        }
+        const { data } = await api.get('/geo/search', { params });
         if (requestId !== searchRequest.current) return;
         if (data.warning) {
           setResults([]);
@@ -180,11 +186,46 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
     setPinPickerOpen(false);
   };
 
+  const openPinPicker = () => {
+    const savedLocation =
+      Number.isFinite(Number(location?.lat)) && Number.isFinite(Number(location?.lng))
+        ? [Number(location.lat), Number(location.lng)]
+        : null;
+    if (pinned || savedLocation || deviceCenter) {
+      setPinPickerOpen(true);
+      return;
+    }
+    if (!navigator.geolocation) {
+      setError('Location access is unavailable. The map will start near Harare; move it to your area.');
+      setPinPickerOpen(true);
+      return;
+    }
+    setLocating(true);
+    setError('');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setDeviceCenter([coords.latitude, coords.longitude]);
+        setLocating(false);
+        setPinPickerOpen(true);
+      },
+      () => {
+        setError('Could not get GPS. The map will start near Harare; move it to your area.');
+        setLocating(false);
+        setPinPickerOpen(true);
+      },
+      { enableHighAccuracy: true, maximumAge: 60000, timeout: 10000 }
+    );
+  };
+
   const pinned = value?.lat != null && value?.lng != null;
+  const savedCenter =
+    Number.isFinite(Number(location?.lat)) && Number.isFinite(Number(location?.lng))
+      ? [Number(location.lat), Number(location.lng)]
+      : null;
   const pinCenter =
     pinned && Number.isFinite(Number(value.lat)) && Number.isFinite(Number(value.lng))
       ? [Number(value.lat), Number(value.lng)]
-      : HARARE_CENTER;
+      : savedCenter || deviceCenter || HARARE_CENTER;
 
   return (
     <div className="relative">
@@ -201,10 +242,11 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
           </button>
           <button
             type="button"
-            onClick={() => setPinPickerOpen(true)}
+            onClick={openPinPicker}
+            disabled={locating}
             className="text-xs font-semibold text-emerald-700 hover:underline"
           >
-            Choose on map
+            {locating ? 'Finding you…' : 'Choose on map'}
           </button>
         </div>
       </div>

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
+import DeliveryPhoto from '../components/DeliveryPhoto';
 import { Badge, Loader, Modal, Notice, PageHeader, StatCard } from '../components/ui';
-import { date, dateTime, money, statusLabel, statusTone } from '../lib/format';
+import { date, dateTime, money, statusLabel, statusTone, VEHICLES } from '../lib/format';
 
 export default function Admin() {
   const [tab, setTab] = useState('users');
@@ -11,6 +12,7 @@ export default function Admin() {
   const [deliveries, setDeliveries] = useState([]);
   const [pricing, setPricing] = useState(null);
   const [sos, setSos] = useState([]);
+  const [riderVerifications, setRiderVerifications] = useState([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -23,18 +25,20 @@ export default function Admin() {
   const load = useCallback(async () => {
     try {
       setError('');
-      const [statsRes, usersRes, deliveriesRes, sosRes, pricingRes] = await Promise.all([
+      const [statsRes, usersRes, deliveriesRes, sosRes, pricingRes, verificationRes] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/admin/users'),
         api.get('/admin/deliveries'),
         api.get('/safety/sos'),
         api.get('/admin/pricing'),
+        api.get('/admin/rider-verifications'),
       ]);
       setStats(statsRes.data);
       setUsers(usersRes.data.users || []);
       setDeliveries(deliveriesRes.data.deliveries || []);
       setSos(sosRes.data.events || []);
       setPricing(pricingRes.data.pricing);
+      setRiderVerifications(verificationRes.data.riders || []);
     } catch (err) {
       setError(errorMessage(err, 'Could not load the console.'));
     } finally {
@@ -124,6 +128,29 @@ export default function Admin() {
     }
   };
 
+  const reviewRider = async (rider, status) => {
+    let reason = '';
+    if (status === 'rejected') {
+      reason = window.prompt(`Why are you rejecting ${rider.name}'s verification?`, '') || '';
+      if (reason.trim().length < 3) return;
+    } else if (!window.confirm(`Approve ${rider.name} as a verified rider?`)) {
+      return;
+    }
+
+    setBusyId(rider._id);
+    setError('');
+    setNotice('');
+    try {
+      await api.patch(`/admin/rider-verifications/${rider._id}`, { status, reason });
+      setNotice(status === 'verified' ? `${rider.name} is now verified.` : `${rider.name}'s application was returned for correction.`);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not update rider verification.'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
   const cancelDelivery = async (job) => {    if (!window.confirm(`Cancel “${job.title}”?`)) return;
     setBusyId(job._id);
     try {
@@ -173,7 +200,7 @@ export default function Admin() {
         </div>
       )}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => setTab('users')}
@@ -191,6 +218,15 @@ export default function Admin() {
           }`}
         >
           Deliveries ({deliveries.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('rider-verification')}
+          className={`rounded-xl px-4 py-2 text-sm font-semibold ${
+            tab === 'rider-verification' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-300'
+          }`}
+        >
+          Rider verification ({riderVerifications.length})
         </button>
         <button
           type="button"
@@ -340,6 +376,63 @@ export default function Admin() {
               </tbody>
             </table>
           </div>
+        </div>
+      ) : tab === 'rider-verification' ? (
+        <div className="space-y-4">
+          {riderVerifications.length === 0 ? (
+            <div className="card p-6 text-sm text-slate-600">No rider verification requests are waiting.</div>
+          ) : (
+            riderVerifications.map((rider) => (
+              <section key={rider._id} className="card space-y-4 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">{rider.name}</h2>
+                    <p className="text-sm text-slate-600">{rider.phone} · {rider.email}</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {VEHICLES[rider.vehicleType] || 'Bike'} · submitted {dateTime(rider.submittedAt)}
+                    </p>
+                  </div>
+                  <Badge tone="amber">Pending review</Badge>
+                </div>
+                <dl className="grid gap-3 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2">
+                  <div><dt className="text-xs text-slate-500">National ID (private)</dt><dd className="font-semibold text-slate-900">{rider.idNumber}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Bike registration</dt><dd className="font-semibold text-slate-900">{rider.vehicleRegistration || 'Not applicable'}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Bike details</dt><dd className="font-semibold text-slate-900">{rider.bikeDetails || '—'}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Features</dt><dd className="font-semibold text-slate-900">{rider.bikeFeatures.join(', ') || '—'}</dd></div>
+                </dl>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <p className="label">Rider photo</p>
+                    <DeliveryPhoto id={rider.profilePhoto} alt={`${rider.name} rider verification photo`} />
+                  </div>
+                  {rider.bikePhoto && (
+                    <div>
+                      <p className="label">Bike photo</p>
+                      <DeliveryPhoto id={rider.bikePhoto} alt={`${rider.name} bike verification photo`} />
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => reviewRider(rider, 'rejected')}
+                    disabled={busyId === rider._id}
+                    className="btn-ghost"
+                  >
+                    Request correction
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => reviewRider(rider, 'verified')}
+                    disabled={busyId === rider._id}
+                    className="btn-primary"
+                  >
+                    {busyId === rider._id ? 'Saving…' : 'Approve rider'}
+                  </button>
+                </div>
+              </section>
+            ))
+          )}
         </div>
       ) : tab === 'pricing' ? (
         <form onSubmit={savePricing} className="space-y-5">
