@@ -37,9 +37,9 @@ export default function Layout() {
   const darkMap = fullBleed;
 
   return (
-    <div className="min-h-screen bg-ink-100">
+    <div className={`${fullBleed ? 'flex h-[100dvh] flex-col overflow-hidden' : 'min-h-screen'} bg-ink-100`}>
       <header
-        className={`sticky top-0 z-40 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl ${
+        className={`sticky top-0 z-40 shrink-0 border-b pt-[env(safe-area-inset-top)] backdrop-blur-xl ${
           darkMap ? 'border-white/10 bg-[#121316]/95' : 'border-ink-200/70 bg-white/85'
         }`}
       >
@@ -149,7 +149,7 @@ export default function Layout() {
       </header>
 
       {fullBleed ? (
-        <main className="h-[calc(100dvh-4rem-env(safe-area-inset-top))] overflow-hidden">
+        <main className="min-h-0 flex-1 overflow-hidden">
           <Outlet />
         </main>
       ) : (
