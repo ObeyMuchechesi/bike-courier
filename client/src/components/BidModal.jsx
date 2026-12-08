@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { duration, money } from '../lib/format';
 import { Modal, Notice } from './ui';
 
-export default function BidModal({ job, open, onClose, onDone }) {
+export default function BidModal({ job, open, onClose, onDone, initialAmount }) {
   const { fees, user, wallet, setWallet, refresh } = useAuth();
   const [amount, setAmount] = useState('');
   const [eta, setEta] = useState('');
@@ -16,19 +16,19 @@ export default function BidModal({ job, open, onClose, onDone }) {
   const freeBids = fees?.freeBids ?? 20;
   const freeLeft = Math.max(0, freeBids - (user?.totalBids || 0));
   const free = freeLeft > 0;
-  const bidFee = free ? 0 : fees?.bid ?? 0.5;
+  const bidFee = free ? 0 : fees?.bid ?? 0.05;
 
   useEffect(() => {
     if (!open || !job) return;
-    const suggested = job.offeredAmount
+    const suggested = initialAmount ?? (job.offeredAmount
       ? Number(job.offeredAmount)
-      : Math.max(1, Math.round(((job.distanceKm || 3) * 0.75 + 1) * 100) / 100);
+      : Math.max(1, Math.round(((job.distanceKm || 3) * 0.75 + 1) * 100) / 100));
     setAmount(String(suggested));
     setEta(job.estimatedMinutes ? String(job.estimatedMinutes) : '');
     setMessage('');
     setError('');
     setNeedsTopUp(false);
-  }, [open, job]);
+  }, [open, job, initialAmount]);
 
   if (!open || !job) return null;
 

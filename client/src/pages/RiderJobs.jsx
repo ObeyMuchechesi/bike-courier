@@ -255,14 +255,23 @@ export default function RiderJobs() {
                 description="Widen the radius or leave this screen open — new deliveries appear automatically."
               />
             ) : (
-              jobs.map((job) => <DeliveryCard key={job._id} job={job} onBid={setBidJob} compact />)
+              jobs.map((job) => (
+                <DeliveryCard
+                  key={job._id}
+                  job={job}
+                  onBid={setBidJob}
+                  to={`/rider/jobs/${job._id}`}
+                  actionLabel="View job"
+                  compact
+                />
+              ))
             )}
           </div>
 
           <div className="border-t border-ink-100 px-4 py-2.5 text-[11px] leading-relaxed text-ink-500">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-semibold text-ink-700">
-                {freeLeft > 0 ? `${freeLeft} free bids left` : `Bid fee ${money(fees?.bid ?? 0.5)}`}
+                {freeLeft > 0 ? `${freeLeft} free bids left` : `Bid fee ${money(fees?.bid ?? 0.05)}`}
               </span>
               <span>Unlock {money(fees?.unlock ?? 0.25)}</span>
               <span>{Math.round((fees?.commissionRate ?? 0.12) * 100)}% commission on completion</span>

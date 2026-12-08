@@ -19,7 +19,7 @@ const steps = [
 
 export default function Landing() {
   const { user, fees } = useAuth();
-  const bidFee = fees?.bid ?? 0.5;
+  const bidFee = fees?.bid ?? 0.05;
   const unlockFee = fees?.unlock ?? 0.25;
   const freeBids = fees?.freeBids ?? 20;
   const commission = Math.round((fees?.commissionRate ?? 0.12) * 100);

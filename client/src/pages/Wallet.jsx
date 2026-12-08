@@ -111,7 +111,7 @@ export default function Wallet() {
     }
   };
 
-  const bidFee = money(fees?.bid ?? 0.5);
+  const bidFee = money(fees?.bid ?? 0.05);
   const unlockFee = money(fees?.unlock ?? 0.25);
 
   return (
@@ -128,7 +128,7 @@ export default function Wallet() {
       <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
         <WalletCard showTopUp={false}>
           <p className="mt-3 text-sm text-emerald-100/80">
-            Covers roughly {Math.floor((wallet.balance || 0) / (fees?.bid ?? 0.5))} bids and{' '}
+            Covers roughly {Math.floor((wallet.balance || 0) / (fees?.bid ?? 0.05))} bids and{' '}
             {Math.floor((wallet.balance || 0) / (fees?.unlock ?? 0.25))} unlocks.
           </p>
 

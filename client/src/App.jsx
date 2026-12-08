@@ -8,6 +8,7 @@ import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import PostDelivery from './pages/PostDelivery';
 import RiderJobs from './pages/RiderJobs';
+import RiderOrderDetail from './pages/RiderOrderDetail';
 import RiderEarnings from './pages/RiderEarnings';
 import DeliveryDetail from './pages/DeliveryDetail';
 import Wallet from './pages/Wallet';
@@ -78,6 +79,14 @@ export default function App() {
           element={
             <Protected roles={['rider']}>
               <RiderJobs />
+            </Protected>
+          }
+        />
+        <Route
+          path="/rider/jobs/:id"
+          element={
+            <Protected roles={['rider']}>
+              <RiderOrderDetail />
             </Protected>
           }
         />

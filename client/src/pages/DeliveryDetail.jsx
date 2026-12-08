@@ -630,7 +630,7 @@ export default function DeliveryDetail() {
                 <button type="button" onClick={() => setBidOpen(true)} className="btn-primary w-full">
                   {(user.totalBids || 0) < (fees?.freeBids ?? 20)
                     ? 'Place a bid · no fee'
-                    : `Place a bid · ${money(fees?.bid ?? 0.5)} fee`}
+                    : `Place a bid · ${money(fees?.bid ?? 0.05)} fee`}
                 </button>
               )}
 

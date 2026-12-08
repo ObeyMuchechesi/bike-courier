@@ -5,7 +5,7 @@ const number = (value, fallback) => {
 
 /** Wallet economics, read per request so env changes need no redeploy of code. */
 const fees = () => ({
-  bid: number(process.env.BID_FEE, 0.5),
+  bid: number(process.env.BID_FEE, 0.05),
   unlock: number(process.env.UNLOCK_FEE, 0.25),
   signupBonus: number(process.env.SIGNUP_BONUS, 1),
   commissionRate: Math.min(0.5, number(process.env.COMMISSION_RATE, 0.12)),

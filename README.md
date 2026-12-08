@@ -36,7 +36,7 @@ functions cannot hold a WebSocket connection. If you move the API to an always-o
 | --- | --- |
 | Post a delivery | Free |
 | Reveal exact pickup/dropoff + contact | `UNLOCK_FEE` (default $0.25) |
-| Place a bid | Free for the first `FREE_BIDS` (default 20), then `BID_FEE` (default $0.50) |
+| Place a bid | Free for the first `FREE_BIDS` (default 20), then `BID_FEE` (default $0.05) |
 | New rider welcome credit | `SIGNUP_BONUS` (default $1.00) |
 | Platform commission | `COMMISSION_RATE` (default 12%) of the agreed fare, charged to the rider on completion |
 

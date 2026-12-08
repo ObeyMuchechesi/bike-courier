@@ -133,7 +133,7 @@ export default function Dashboard() {
 
   if (loading) return <Loader label="Loading your dashboard…" />;
 
-  const bidFee = money(fees?.bid ?? 0.5);
+  const bidFee = money(fees?.bid ?? 0.05);
 
   if (user.role === 'admin') {
     return (

@@ -13,7 +13,7 @@ Set these on the Vercel project (Production and Preview):
 | `JWT_SECRET` | long random string | Rotating it signs everyone out |
 | `CLIENT_URL` | `https://bike-courier.vercel.app` | Used for CORS and PayNow return URLs |
 | `PUBLIC_URL` | same as `CLIENT_URL` | Optional; falls back to `CLIENT_URL` |
-| `BID_FEE` | `0.50` | Per bid, after the free bids run out |
+| `BID_FEE` | `0.05` | Per bid, after the free bids run out |
 | `FREE_BIDS` | `20` | Bids each rider places for free |
 | `UNLOCK_FEE` | `0.25` | Per address unlock |
 | `SIGNUP_BONUS` | `1.00` | Rider welcome credit |

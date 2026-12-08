@@ -8,7 +8,7 @@ const wallet = require('../services/wallet');
 const geo = require('../services/geo');
 const routing = require('../services/routing');
 const otp = require('../services/otp');
-const { CATEGORIES, suggestedFare } = require('../services/pricing');
+const { CATEGORIES, suggestedFare, riderGuideFare } = require('../services/pricing');
 const { fees } = require('../config/fees');
 const { auth } = require('../middleware/auth');
 const { toAmount, round2 } = require('../services/money');
@@ -349,7 +349,11 @@ router.get('/:id', auth(), async (req, res, next) => {
     const unlocked = (await unlockedFor(isRider ? user._id : null, [job._id])).has(String(job._id));
     const myBid = isRider ? await Bid.findOne({ deliveryRequest: job._id, rider: user._id }) : null;
 
-    res.json({ delivery: job.toPublic({ unlocked, viewer: user }), myBid: bidView(myBid) });
+    res.json({
+      delivery: job.toPublic({ unlocked, viewer: user }),
+      myBid: bidView(myBid),
+      riderGuideFare: isRider ? riderGuideFare(job.distanceKm) : null,
+    });
   } catch (err) {
     next(err);
   }

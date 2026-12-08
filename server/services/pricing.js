@@ -32,4 +32,10 @@ const suggestedFare = (distanceKm, category = 'small_parcel') => {
   };
 };
 
-module.exports = { CATEGORIES, CATEGORY_LABELS, suggestedFare };
+/** Rider-facing Zimbabwe fare guide; advisory only, not a bidding constraint. */
+const riderGuideFare = (distanceKm) => {
+  const km = Math.max(0, Number(distanceKm) || 0);
+  return round2(2 + km * 0.5);
+};
+
+module.exports = { CATEGORIES, CATEGORY_LABELS, suggestedFare, riderGuideFare };

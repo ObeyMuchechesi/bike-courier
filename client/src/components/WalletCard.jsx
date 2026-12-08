@@ -23,7 +23,7 @@ export default function WalletCard({ children, showTopUp = true, className = '' 
         </div>
         <p className="mt-2 text-4xl font-extrabold tracking-tight">{money(wallet.balance, wallet.currency)}</p>
         <p className="mt-1.5 text-xs leading-relaxed text-brand-100/80">
-          Bid {money(fees?.bid ?? 0.5)} · Unlock {money(fees?.unlock ?? 0.25)} · {pct}% commission per completed
+          Bid {money(fees?.bid ?? 0.05)} · Unlock {money(fees?.unlock ?? 0.25)} · {pct}% commission per completed
           delivery
         </p>
 
