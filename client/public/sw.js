@@ -1,4 +1,4 @@
-const VERSION = 'bikecourier-v1';
+const VERSION = 'bikecourier-v2';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const PRECACHE_URLS = [
