@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const DeliveryRequest = require('../models/DeliveryRequest');
+const Bid = require('../models/Bid');
 const User = require('../models/User');
 const { deliveryWeight } = require('../services/deliveryWeight');
 const { isVerifiedRider } = require('../services/riderVerification');
@@ -84,4 +85,29 @@ test('only verified rider accounts pass the rider verification check', () => {
   assert.equal(isVerifiedRider({ role: 'rider', riderVerification: { status: 'verified' } }), true);
   assert.equal(isVerifiedRider({ role: 'rider', riderVerification: { status: 'pending' } }), false);
   assert.equal(isVerifiedRider({ role: 'client', riderVerification: { status: 'verified' } }), false);
+});
+
+test('bid responses preserve one-time re-show state and reject repeat counts', async () => {
+  const bid = new Bid({
+    deliveryRequest: '333333333333333333333333',
+    rider: RIDER_ID,
+    amount: 12,
+    presentedAt: new Date('2025-01-01T00:00:00.000Z'),
+    viewedCount: 1,
+    reshowCount: 1,
+    requeuedAt: new Date('2025-01-01T00:00:30.000Z'),
+  });
+  const result = bid.toPublic();
+
+  assert.equal(result.reshowCount, 1);
+  assert.equal(result.requeuedAt.toISOString(), '2025-01-01T00:00:30.000Z');
+  assert.equal(result.viewedCount, 1);
+
+  const repeated = new Bid({
+    deliveryRequest: '333333333333333333333333',
+    rider: RIDER_ID,
+    amount: 12,
+    reshowCount: 2,
+  });
+  await assert.rejects(repeated.validate(), /reshowCount/);
 });

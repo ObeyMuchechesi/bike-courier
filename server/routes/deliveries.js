@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const DeliveryRequest = require('../models/DeliveryRequest');
 const Bid = require('../models/Bid');
 const User = require('../models/User');
@@ -142,13 +143,36 @@ const parseDimensions = (value) => {
   return Object.keys(dims).length ? dims : undefined;
 };
 
-const bidView = (bid) =>
-  bid ? { _id: bid._id, amount: bid.amount, etaMinutes: bid.etaMinutes ?? null, status: bid.status } : null;
+const bidView = (bid) => {
+  if (!bid) return null;
+  const presentedAt = bid.presentedAt || null;
+  const canReshow =
+    bid.status === 'pending' &&
+    !bid.skipped &&
+    !bid.reshowCount &&
+    (bid.viewedCount || 0) > 0 &&
+    presentedAt &&
+    Date.now() - new Date(presentedAt).getTime() >= BID_SLIDE_SECONDS * 1000;
+  return {
+    _id: bid._id,
+    amount: bid.amount,
+    etaMinutes: bid.etaMinutes ?? null,
+    status: bid.status,
+    presentedAt,
+    viewedCount: bid.viewedCount || 0,
+    reshowCount: bid.reshowCount || 0,
+    requeuedAt: bid.requeuedAt || null,
+    canReshow: Boolean(canReshow),
+  };
+};
 
 const clientBid = async (deliveryId, bidId, clientId) => {
   const job = await DeliveryRequest.findOne({ _id: deliveryId, client: clientId });
   if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
   if (await expireDeliveryIfNeeded(job)) throw fail(409, 'BIDDING_CLOSED', 'Bidding has closed on this delivery.');
+  if (job.status !== 'bidding' || !isBiddingOpen(job)) {
+    throw fail(409, 'BIDDING_CLOSED', 'This delivery is no longer taking offers.');
+  }
   const bid = await Bid.findOne({ _id: bidId, deliveryRequest: deliveryId, status: 'pending' });
   if (!bid) throw fail(404, 'NOT_FOUND', 'That bid is no longer available.');
   return bid;
@@ -185,6 +209,32 @@ router.get('/quote', auth('client'), async (req, res, next) => {
       source: route.source,
       ...fare,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/bids/:bidId/decline', auth('client'), async (req, res, next) => {
+  try {
+    const bid = await clientBid(req.params.id, req.params.bidId, req.user._id);
+    const declined = await Bid.findOneAndUpdate(
+      { _id: bid._id, deliveryRequest: req.params.id, status: 'pending' },
+      { $set: { status: 'rejected', skipped: true } },
+      { new: true }
+    );
+    if (!declined) throw fail(409, 'BID_CHANGED', 'That bid is no longer available.');
+    await DeliveryRequest.updateOne(
+      { _id: req.params.id, bidCount: { $gt: 0 } },
+      { $inc: { bidCount: -1 } }
+    );
+    await notifyUsers([declined.rider], {
+      type: 'bid_declined',
+      title: 'Client passed on your offer',
+      body: 'The client declined your offer. You can continue browsing other deliveries.',
+      url: `/rider/jobs/${req.params.id}`,
+      data: { deliveryId: String(req.params.id), bidId: String(declined._id) },
+    });
+    res.json({ bid: { _id: declined._id, status: declined.status } });
   } catch (err) {
     next(err);
   }
@@ -359,7 +409,7 @@ router.get('/nearby', auth('rider'), async (req, res, next) => {
     const [unlocked, myBids] = await Promise.all([
       unlockedFor(rider._id, ids),
       Bid.find({ rider: rider._id, deliveryRequest: { $in: ids } }).select(
-        'deliveryRequest amount etaMinutes status'
+        'deliveryRequest amount etaMinutes status presentedAt viewedCount reshowCount requeuedAt skipped'
       ),
     ]);
     const bidByJob = new Map(myBids.map((bid) => [String(bid.deliveryRequest), bid]));
@@ -541,37 +591,66 @@ router.get('/:id/route', auth('client', 'rider'), async (req, res, next) => {
 
 // Clients edit or cancel a delivery while it is still taking bids.
 router.patch('/:id', auth('client'), async (req, res, next) => {
+  let session;
   try {
     const job = await DeliveryRequest.findOne({ _id: req.params.id, client: req.user._id });
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
     await expireDeliveryIfNeeded(job);
-    if (job.status !== 'bidding') {
-      throw fail(409, 'LOCKED', 'Only deliveries still taking bids can be changed.');
-    }
 
     if (req.body.status === 'cancelled') {
-      const pendingBids = await Bid.find({ deliveryRequest: job._id, status: 'pending' }).select('rider');
-      job.status = 'cancelled';
-      job.cancelledAt = new Date();
-      job.lastRiderLocation = undefined;
-      await job.save();
-      await Bid.updateMany(
-        { deliveryRequest: job._id, status: 'pending' },
-        { $set: { status: 'rejected' } }
-      );
-      await notifyUsers(pendingBids.map((bid) => bid.rider), {
+      if (!['bidding', 'assigned'].includes(job.status)) {
+        throw fail(409, 'LOCKED', 'A delivery can only be cancelled before the rider picks it up.');
+      }
+      session = await mongoose.startSession();
+      let activeBids = [];
+      let cancelled;
+      await session.withTransaction(async () => {
+        activeBids = await Bid.find({
+          deliveryRequest: job._id,
+          status: { $in: ['pending', 'accepted'] },
+        })
+          .select('rider')
+          .session(session);
+        cancelled = await DeliveryRequest.findOneAndUpdate(
+          { _id: job._id, client: req.user._id, status: { $in: ['bidding', 'assigned'] } },
+          {
+            $set: {
+              status: 'cancelled',
+              cancelledAt: new Date(),
+              lastRiderLocation: null,
+              bidCount: 0,
+            },
+          },
+          { new: true, session }
+        );
+        if (!cancelled) {
+          throw fail(409, 'DELIVERY_CHANGED', 'This delivery changed. Refresh and try again.');
+        }
+        await Bid.updateMany(
+          { deliveryRequest: job._id, status: { $in: ['pending', 'accepted'] } },
+          { $set: { status: 'rejected' } },
+          { session }
+        );
+      });
+      await notifyUsers(activeBids.map((bid) => bid.rider), {
         type: 'delivery_cancelled',
         title: 'Delivery cancelled',
-        body: `The client cancelled "${job.title}".`,
+        body: `The client cancelled "${job.title}" before pickup.`,
         url: `/rider/jobs/${job._id}`,
         data: { deliveryId: String(job._id) },
       });
+      await cancelled.populate('client', 'name rating phone');
+      return res.json({ delivery: cancelled.toPublic({ viewer: req.user }) });
     }
 
-    await job.populate('client', 'name rating phone');
-    res.json({ delivery: job.toPublic({ viewer: req.user }) });
+    if (job.status !== 'bidding') {
+      throw fail(409, 'LOCKED', 'Only deliveries still taking bids can be changed.');
+    }
+    throw fail(400, 'BAD_UPDATE', 'Choose a supported delivery action.');
   } catch (err) {
     next(err);
+  } finally {
+    if (session) await session.endSession();
   }
 });
 
@@ -755,6 +834,9 @@ router.put('/:id/bids/:bidId', auth('rider'), async (req, res, next) => {
     bid.etaMinutes = Number.isFinite(eta) && eta >= 1 && eta <= 600 ? Math.round(eta) : undefined;
     bid.message = String(req.body.message || '').trim().slice(0, 400);
     bid.skipped = false;
+    bid.presentedAt = null;
+    bid.viewedCount = 0;
+    bid.requeuedAt = null;
     await bid.save();
     await bid.populate(
       'rider',
@@ -837,7 +919,7 @@ router.get('/:id/queue', auth('client'), async (req, res, next) => {
           'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone riderVerification.status riderVerification.profilePhoto riderVerification.bikePhoto riderVerification.vehicleRegistration riderVerification.bikeFeatures',
         match: { 'riderVerification.status': 'verified' },
       })
-      .sort({ createdAt: 1 });
+      .sort({ requeuedAt: -1, createdAt: 1 });
 
     res.json({
       delivery: job.toPublic({ viewer: req.user }),
@@ -910,34 +992,50 @@ router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) =>
       await Bid.updateOne({ _id: bid._id, status: 'pending' }, { $set: { status: 'withdrawn' } });
       throw fail(409, 'RIDER_UNAVAILABLE', 'That rider is no longer available. Choose another offer.');
     }
-    const otherBids = await Bid.find({
-      deliveryRequest: job._id,
-      _id: { $ne: bid._id },
-      status: 'pending',
-    }).select('rider');
+    const session = await mongoose.startSession();
+    let otherBids = [];
+    let awarded;
+    try {
+      await session.withTransaction(async () => {
+        otherBids = await Bid.find({
+          deliveryRequest: job._id,
+          _id: { $ne: bid._id },
+          status: 'pending',
+        })
+          .select('rider')
+          .session(session);
+        awarded = await DeliveryRequest.findOneAndUpdate(
+          { _id: job._id, status: 'bidding', assignedRider: null },
+          {
+            $set: {
+              status: 'assigned',
+              assignedRider: bid.rider._id,
+              assignedFleet: bid.rider.fleetStatus === 'active' ? bid.rider.fleet : null,
+              assignedVehicle: bid.rider.fleetStatus === 'active' ? bid.rider.fleetVehicle : null,
+              acceptedBid: bid._id,
+              finalAmount: bid.amount,
+              otpIssuedAt: new Date(),
+            },
+          },
+          { new: true, session }
+        );
+        if (!awarded) throw fail(409, 'LOCKED', 'Another bid was accepted first.');
 
-    const awarded = await DeliveryRequest.findOneAndUpdate(
-      { _id: job._id, status: 'bidding', assignedRider: null },
-      {
-        $set: {
-          status: 'assigned',
-          assignedRider: bid.rider._id,
-          assignedFleet: bid.rider.fleetStatus === 'active' ? bid.rider.fleet : null,
-          assignedVehicle: bid.rider.fleetStatus === 'active' ? bid.rider.fleetVehicle : null,
-          acceptedBid: bid._id,
-          finalAmount: bid.amount,
-          otpIssuedAt: new Date(),
-        },
-      },
-      { new: true }
-    );
-    if (!awarded) throw fail(409, 'LOCKED', 'Another bid was accepted first.');
-
-    await Bid.updateOne({ _id: bid._id }, { $set: { status: 'accepted' } });
-    await Bid.updateMany(
-      { deliveryRequest: job._id, _id: { $ne: bid._id }, status: 'pending' },
-      { $set: { status: 'rejected' } }
-    );
+        const accepted = await Bid.findOneAndUpdate(
+          { _id: bid._id, deliveryRequest: job._id, status: 'pending' },
+          { $set: { status: 'accepted' } },
+          { new: true, session }
+        );
+        if (!accepted) throw fail(409, 'BID_CHANGED', 'That offer is no longer available.');
+        await Bid.updateMany(
+          { deliveryRequest: job._id, _id: { $ne: bid._id }, status: 'pending' },
+          { $set: { status: 'rejected' } },
+          { session }
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
 
     const recipientIds = [bid.rider._id];
     if (awarded.assignedFleet) {
@@ -970,6 +1068,166 @@ router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) =>
     });
   } catch (err) {
     next(err);
+  }
+});
+
+router.post('/:id/bids/:bidId/reshow', auth('rider'), async (req, res, next) => {
+  try {
+    requireVerifiedRider(req.user);
+    if (!req.user.isAvailable) throw fail(409, 'RIDER_OFFLINE', 'Go online before asking to be shown again.');
+
+    const job = await DeliveryRequest.findById(req.params.id);
+    if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+    await expireDeliveryIfNeeded(job);
+    if (job.status !== 'bidding' || !isBiddingOpen(job)) {
+      throw fail(409, 'BIDDING_CLOSED', 'This delivery is no longer taking offers.');
+    }
+
+    const eligibleBefore = new Date(Date.now() - BID_SLIDE_SECONDS * 1000);
+    const bid = await Bid.findOneAndUpdate(
+      {
+        _id: req.params.bidId,
+        deliveryRequest: job._id,
+        rider: req.user._id,
+        status: 'pending',
+        skipped: { $ne: true },
+        reshowCount: 0,
+        viewedCount: { $gt: 0 },
+        presentedAt: { $lte: eligibleBefore },
+      },
+      { $set: { reshowCount: 1, requeuedAt: new Date() } },
+      { new: true }
+    );
+    if (!bid) {
+      throw fail(409, 'RESHOW_UNAVAILABLE', 'Your offer has not had a full 30-second display, or it was already shown again.');
+    }
+
+    await notifyUsers([job.client], {
+      type: 'bid_reshown',
+      title: 'Rider is still available',
+      body: `${req.user.name} would still like to deliver "${job.title}".`,
+      url: `/bids/${job._id}`,
+      data: { deliveryId: String(job._id), bidId: String(bid._id) },
+    });
+    res.json({ bid: bidView(bid), requeuedAt: bid.requeuedAt });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/cancel-assignment', auth('rider'), async (req, res, next) => {
+  let session;
+  let reopened;
+  let restoredRiders = [];
+  let assignedFleet = null;
+  try {
+    session = await mongoose.startSession();
+    requireVerifiedRider(req.user);
+    await session.withTransaction(async () => {
+      const job = await DeliveryRequest.findOne({
+        _id: req.params.id,
+        assignedRider: req.user._id,
+        status: 'assigned',
+      }).session(session);
+      if (!job) {
+        throw fail(409, 'CANNOT_CANCEL_ASSIGNMENT', 'You can only cancel an accepted delivery before pickup.');
+      }
+      assignedFleet = job.assignedFleet || null;
+
+      reopened = await DeliveryRequest.findOneAndUpdate(
+        { _id: job._id, assignedRider: req.user._id, status: 'assigned' },
+        {
+          $set: {
+            status: 'bidding',
+            assignedRider: null,
+            assignedFleet: null,
+            assignedVehicle: null,
+            acceptedBid: null,
+            finalAmount: null,
+            biddingEndsAt: new Date(Date.now() + BID_WINDOW_MS),
+            otpIssuedAt: null,
+            otpConfirmedAt: null,
+            otpAttempts: 0,
+            otpLockedUntil: null,
+            lastRiderLocation: null,
+            pickupPhoto: null,
+            dropoffPhoto: null,
+          },
+          $unset: { expiredAt: 1 },
+        },
+        { new: true, session }
+      );
+      if (!reopened) throw fail(409, 'DELIVERY_CHANGED', 'This delivery changed. Refresh and try again.');
+
+      const accepted = await Bid.findOneAndUpdate(
+        {
+          _id: job.acceptedBid,
+          deliveryRequest: job._id,
+          rider: req.user._id,
+          status: 'accepted',
+        },
+        { $set: { status: 'withdrawn' } },
+        { new: true, session }
+      );
+      if (!accepted) throw fail(409, 'BID_CHANGED', 'Your accepted bid could not be withdrawn.');
+
+      const candidates = await Bid.find({
+        deliveryRequest: job._id,
+        status: 'rejected',
+        skipped: { $ne: true },
+      })
+        .select('rider')
+        .session(session);
+      if (candidates.length) {
+        await Bid.updateMany(
+          {
+            deliveryRequest: job._id,
+            status: 'rejected',
+            skipped: { $ne: true },
+          },
+          {
+            $set: {
+              status: 'pending',
+              presentedAt: null,
+              viewedCount: 0,
+              requeuedAt: null,
+            },
+          },
+          { session }
+        );
+      }
+      restoredRiders = candidates.map((bid) => bid.rider);
+      const bidCount = await Bid.countDocuments({
+        deliveryRequest: job._id,
+        status: 'pending',
+      }).session(session);
+      await DeliveryRequest.updateOne({ _id: job._id }, { $set: { bidCount } }, { session });
+    });
+
+    const fleet = assignedFleet ? await Fleet.findById(assignedFleet).select('owner') : null;
+    await notifyUsers([reopened.client], {
+      type: 'delivery_reopened',
+      title: 'Delivery is taking offers again',
+      body: `The rider cancelled before pickup. "${reopened.title}" is open for offers again.`,
+      url: `/bids/${reopened._id}`,
+      data: { deliveryId: String(reopened._id) },
+    });
+    await notifyUsers(
+      [...restoredRiders, fleet?.owner].filter((id) => String(id || '') !== String(req.user._id)),
+      {
+        type: 'delivery_reopened',
+        title: 'Delivery is taking offers again',
+        body: `A delivery you bid on is open again after the assigned rider cancelled.`,
+        url: `/rider/jobs/${reopened._id}`,
+        data: { deliveryId: String(reopened._id) },
+      }
+    );
+    await reopened.populate('client', 'name rating phone');
+    res.json({ delivery: reopened.toPublic({ viewer: req.user }) });
+  } catch (err) {
+    next(err);
+  } finally {
+    if (session) await session.endSession();
   }
 });
 

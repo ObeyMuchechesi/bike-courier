@@ -14,6 +14,8 @@ const bidSchema = new mongoose.Schema(
     message: { type: String, trim: true, maxlength: 400 },
     presentedAt: { type: Date, default: null },
     viewedCount: { type: Number, default: 0, min: 0 },
+    reshowCount: { type: Number, default: 0, min: 0, max: 1 },
+    requeuedAt: { type: Date, default: null },
     skipped: { type: Boolean, default: false },
     status: {
       type: String,
@@ -39,6 +41,8 @@ bidSchema.methods.toPublic = function toPublic() {
     status: this.status,
     presentedAt: this.presentedAt || null,
     viewedCount: this.viewedCount || 0,
+    reshowCount: this.reshowCount || 0,
+    requeuedAt: this.requeuedAt || null,
     skipped: Boolean(this.skipped),
     rider: rider?._id
       ? {

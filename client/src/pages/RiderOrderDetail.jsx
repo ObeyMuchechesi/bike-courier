@@ -17,6 +17,8 @@ export default function RiderOrderDetail() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [reshowBusy, setReshowBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -43,6 +45,42 @@ export default function RiderOrderDetail() {
       active = false;
     };
   }, [id]);
+
+  useEffect(() => {
+    if (delivery?.status !== 'bidding' || myBid?.status !== 'pending') return undefined;
+    let active = true;
+    const poll = async () => {
+      try {
+        const { data } = await api.get(`/deliveries/${id}`);
+        if (!active) return;
+        setDelivery(data.delivery);
+        setMyBid(data.myBid || null);
+      } catch (err) {
+        if (active) setError(errorMessage(err, 'Could not refresh your offer status.'));
+      }
+    };
+    const timer = setInterval(poll, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [delivery?.status, id, myBid?.status]);
+
+  const reshow = async () => {
+    if (!myBid) return;
+    setReshowBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const { data } = await api.post(`/deliveries/${id}/bids/${myBid._id}/reshow`);
+      setMyBid(data.bid);
+      setNotice('Your offer has been added back to the client’s queue for another 30-second display.');
+    } catch (err) {
+      setError(errorMessage(err, 'Could not ask to be shown again.'));
+    } finally {
+      setReshowBusy(false);
+    }
+  };
 
   const unlock = async () => {
     setBusy(true);
@@ -114,6 +152,7 @@ export default function RiderOrderDetail() {
 
       <main className="mx-auto max-w-xl space-y-4 p-4">
         {error && <Notice tone="error">{error}</Notice>}
+        {notice && <Notice tone="success">{notice}</Notice>}
         {!user.isAvailable && delivery.status === 'bidding' && (
           <Notice tone="info">Go online from the rider dashboard before sending or updating an offer.</Notice>
         )}
@@ -220,6 +259,24 @@ export default function RiderOrderDetail() {
               >
                 Update your offer
               </button>
+            )}
+            {myBid.canReshow && (
+              <div className="mt-4 rounded-2xl bg-brand-50 p-4">
+                <p className="text-sm font-semibold text-ink-900">The client has seen your offer for 30 seconds.</p>
+                <p className="mt-1 text-xs text-ink-600">You can ask to be shown once more.</p>
+                <button
+                  type="button"
+                  onClick={reshow}
+                  disabled={!user.isAvailable || reshowBusy}
+                  className="btn-primary mt-3 w-full disabled:opacity-50"
+                >
+                  {reshowBusy
+                    ? 'Sending…'
+                    : !user.isAvailable
+                      ? 'Go online to show again'
+                      : 'Show me again'}
+                </button>
+              </div>
             )}
           </section>
         ) : delivery.status === 'bidding' ? (

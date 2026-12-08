@@ -374,10 +374,21 @@ export default function DeliveryDetail() {
   };
 
   const cancel = () => {
-    if (!window.confirm('Cancel this delivery? Riders will be notified by the next refresh.')) return;
+    if (!window.confirm('Cancel this delivery? The assigned rider will be notified.')) return;
     run('cancel', async () => {
       await api.patch(`/deliveries/${id}`, { status: 'cancelled' });
       navigate('/dashboard');
+    });
+  };
+
+  const cancelAssignment = () => {
+    if (!window.confirm('Cancel your accepted delivery? The client will be notified and bidding will reopen.')) return;
+    run('cancel-assignment', async () => {
+      const { data } = await api.post(`/deliveries/${id}/cancel-assignment`);
+      setDelivery(data.delivery);
+      setMyBid((current) => (current ? { ...current, status: 'withdrawn', canReshow: false } : current));
+      setNotice('You cancelled before pickup. The client was notified and bidding has reopened.');
+      setTrackingOn(false);
     });
   };
 
@@ -524,7 +535,7 @@ export default function DeliveryDetail() {
 
       {isClient && delivery.status === 'bidding' && (
         <section className="card p-5 sm:p-6">
-          <BidCarousel deliveryId={delivery._id} bids={bids} onAccepted={bidAccepted} />
+          <BidCarousel deliveryId={delivery._id} bids={bids} onAccepted={bidAccepted} onDeclined={load} />
           <div className="mt-5 border-t border-slate-100 pt-4">
             <button
               type="button"
@@ -535,6 +546,23 @@ export default function DeliveryDetail() {
               Cancel this delivery
             </button>
           </div>
+        </section>
+      )}
+
+      {isClient && delivery.status === 'assigned' && (
+        <section className="card flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-semibold text-slate-900">Need to cancel?</h2>
+            <p className="mt-1 text-sm text-slate-600">You can cancel until the rider marks the delivery as picked up.</p>
+          </div>
+          <button
+            type="button"
+            onClick={cancel}
+            disabled={Boolean(busy)}
+            className="rounded-xl border border-rose-200 px-4 py-2.5 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+          >
+            Cancel delivery
+          </button>
         </section>
       )}
 
@@ -1081,6 +1109,14 @@ export default function DeliveryDetail() {
                     className="btn-primary w-full"
                   >
                     {busy === 'pickup' ? 'Saving…' : 'Mark picked up'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cancelAssignment()}
+                    disabled={Boolean(busy)}
+                    className="w-full rounded-xl border border-rose-200 px-4 py-3 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    {busy === 'cancel-assignment' ? 'Reopening delivery…' : 'Cancel accepted delivery'}
                   </button>
                 </>
               )}

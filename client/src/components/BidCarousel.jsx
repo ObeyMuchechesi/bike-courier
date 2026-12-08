@@ -3,7 +3,7 @@ import { api, errorMessage } from '../api/client';
 import { duration, money, VEHICLES } from '../lib/format';
 import { Notice } from './ui';
 
-export default function BidCarousel({ deliveryId, bids, slideSeconds = 30, onAccepted }) {
+export default function BidCarousel({ deliveryId, bids, slideSeconds = 30, onAccepted, onDeclined }) {
   const [currentId, setCurrentId] = useState(null);
   const [seconds, setSeconds] = useState(slideSeconds);
   const [turn, setTurn] = useState(0);
@@ -12,6 +12,7 @@ export default function BidCarousel({ deliveryId, bids, slideSeconds = 30, onAcc
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const knownIds = useRef(new Set());
+  const knownRequeues = useRef(new Map());
   const incomingTimer = useRef(null);
   const presentedRef = useRef('');
 
@@ -21,9 +22,20 @@ export default function BidCarousel({ deliveryId, bids, slideSeconds = 30, onAcc
 
   useEffect(() => {
     const ids = new Set(bids.map((bid) => bid._id));
+    const requeued = bids.find(
+      (bid) => bid.requeuedAt && knownRequeues.current.get(bid._id) !== bid.requeuedAt
+    );
     const newcomer = bids.find((bid) => !knownIds.current.has(bid._id));
 
-    if (knownIds.current.size > 0 && newcomer) {
+    if (knownIds.current.size > 0 && requeued) {
+      setCurrentId(requeued._id);
+      setSeconds(slideSeconds);
+      setTurn((value) => value + 1);
+      setIncoming({ ...requeued, isReshow: true });
+      setPaused(false);
+      clearTimeout(incomingTimer.current);
+      incomingTimer.current = setTimeout(() => setIncoming(null), 4000);
+    } else if (knownIds.current.size > 0 && newcomer) {
       setIncoming(newcomer);
       setPaused(true);
       clearTimeout(incomingTimer.current);
@@ -34,6 +46,7 @@ export default function BidCarousel({ deliveryId, bids, slideSeconds = 30, onAcc
     }
 
     knownIds.current = ids;
+    knownRequeues.current = new Map(bids.map((bid) => [bid._id, bid.requeuedAt || null]));
     if (!bids.length) {
       setCurrentId(null);
       return;
@@ -101,6 +114,20 @@ export default function BidCarousel({ deliveryId, bids, slideSeconds = 30, onAcc
     }
   };
 
+  const decline = async () => {
+    if (!current) return;
+    setBusy('decline');
+    setError('');
+    try {
+      await api.post(`/deliveries/${deliveryId}/bids/${current._id}/decline`);
+      onDeclined?.();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not decline this bid.'));
+    } finally {
+      setBusy('');
+    }
+  };
+
   if (!bids.length) {
     return (
       <div className="py-8 text-center">
@@ -129,7 +156,8 @@ export default function BidCarousel({ deliveryId, bids, slideSeconds = 30, onAcc
 
       {incoming && (
         <div className="rounded-xl bg-brand-600 px-4 py-2.5 text-center text-xs font-semibold text-white" role="status">
-          New rider joined — {incoming.rider?.name?.split(' ')[0] || 'A rider'} bid {money(incoming.amount)}
+          {incoming.isReshow ? 'Rider is back in the queue' : 'New rider joined'} —{' '}
+          {incoming.rider?.name?.split(' ')[0] || 'A rider'} bid {money(incoming.amount)}
         </div>
       )}
 
@@ -205,16 +233,24 @@ export default function BidCarousel({ deliveryId, bids, slideSeconds = 30, onAcc
           <button
             type="button"
             onClick={accept}
-            disabled={busy === 'accept'}
+            disabled={Boolean(busy)}
             className="btn-primary px-4 py-3 active:scale-[0.98] disabled:opacity-50"
           >
             {busy === 'accept' ? 'Accepting…' : `Accept · ${money(current.amount)}`}
+          </button>
+          <button
+            type="button"
+            onClick={decline}
+            disabled={Boolean(busy)}
+            className="col-span-2 rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
+          >
+            {busy === 'decline' ? 'Declining…' : 'Decline this bid'}
           </button>
         </div>
       </div>
 
       <p className="text-center text-[11px] leading-relaxed text-slate-500">
-        Unpicked riders cycle back until you choose one or bidding ends. Accepting declines every other bid.
+        Unpicked riders cycle back until you choose one or bidding ends. Declined bids are removed. Accepting declines every other bid.
       </p>
     </div>
   );

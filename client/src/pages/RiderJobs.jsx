@@ -34,6 +34,7 @@ export default function RiderJobs() {
   const [bidJob, setBidJob] = useState(null);
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState('');
+  const [reshowBusy, setReshowBusy] = useState('');
   const requestInFlight = useRef(false);
 
   const locationAge = user?.lastLocationUpdate
@@ -151,6 +152,22 @@ export default function RiderJobs() {
       await updateProfile({ isAvailable: !user.isAvailable });
     } catch (err) {
       setNotice(errorMessage(err, 'Could not update availability.'));
+    }
+  };
+
+  const reshow = async (job) => {
+    setReshowBusy(job._id);
+    setNotice('');
+    try {
+      const { data } = await api.post(`/deliveries/${job._id}/bids/${job.myBid._id}/reshow`);
+      setJobs((current) =>
+        current.map((item) => (item._id === job._id ? { ...item, myBid: data.bid } : item))
+      );
+      setNotice('Your offer is back in the client’s queue for another 30-second display.');
+    } catch (err) {
+      setNotice(errorMessage(err, 'Could not ask to be shown again.'));
+    } finally {
+      setReshowBusy('');
     }
   };
 
@@ -308,6 +325,25 @@ export default function RiderJobs() {
               <Notice tone="error">{error}</Notice>
             </div>
           )}
+
+          {jobs.filter((job) => job.myBid?.canReshow).map((job) => (
+            <div key={`reshow-${job._id}`} className="mx-4 mb-3 rounded-2xl border border-brand-500/30 bg-brand-500/10 p-4">
+              <p className="text-sm font-semibold text-white">The client has not accepted your offer yet.</p>
+              <p className="mt-1 text-xs text-gray-300">You can ask to be shown once more for 30 seconds.</p>
+              <button
+                type="button"
+                onClick={() => reshow(job)}
+                disabled={!user.isAvailable || Boolean(reshowBusy)}
+                className="mt-3 w-full rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-bold text-ink-900 disabled:opacity-50"
+              >
+                {reshowBusy === job._id
+                  ? 'Sending…'
+                  : !user.isAvailable
+                    ? 'Go online to show again'
+                    : 'Show me again'}
+              </button>
+            </div>
+          ))}
 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
             {loading ? (
