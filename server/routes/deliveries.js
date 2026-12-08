@@ -359,6 +359,44 @@ router.get('/:id', auth(), async (req, res, next) => {
   }
 });
 
+// Route geometry is only available to the delivery owner and assigned rider.
+router.get('/:id/route', auth('client', 'rider'), async (req, res, next) => {
+  try {
+    const job = await DeliveryRequest.findById(req.params.id);
+    if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+
+    const clientIsOwner = req.user.role === 'client' && String(job.client) === String(req.user._id);
+    const riderIsAssigned =
+      req.user.role === 'rider' && String(job.assignedRider || '') === String(req.user._id);
+    if (!clientIsOwner && !riderIsAssigned) {
+      throw fail(403, 'FORBIDDEN', 'Only the client or assigned rider can view this route.');
+    }
+    if (!['assigned', 'picked_up', 'in_transit', 'delivered'].includes(job.status)) {
+      throw fail(409, 'NOT_ACTIVE', 'Route navigation is available after a rider is assigned.');
+    }
+
+    let from = job.pickup.coordinates;
+    let to = job.dropoff.coordinates;
+    let destination = 'dropoff';
+
+    if (riderIsAssigned && job.status !== 'delivered') {
+      from =
+        parsePoint(req.query) ||
+        (req.user.location?.coordinates?.length === 2 ? req.user.location.coordinates : null);
+      if (!from) throw fail(409, 'LOCATION_REQUIRED', 'Share your location to plan a live route.');
+      if (job.status === 'assigned') {
+        to = job.pickup.coordinates;
+        destination = 'pickup';
+      }
+    }
+
+    const route = await routing.navigationRoute(from, to);
+    res.json({ route: { ...route, destination } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Clients edit or cancel a delivery while it is still taking bids.
 router.patch('/:id', auth('client'), async (req, res, next) => {
   try {

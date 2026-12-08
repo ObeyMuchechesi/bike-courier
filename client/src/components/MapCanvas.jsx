@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import L from 'leaflet';
-import { Circle, MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
+import { Circle, MapContainer, Marker, Polyline, TileLayer, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
 export const HARARE = [-17.8292, 31.0522];
@@ -77,10 +77,14 @@ export default function MapCanvas({
   className = '',
   onSelect,
   dark = false,
+  routeCoordinates = [],
 }) {
   const points = markers.filter((marker) => Number.isFinite(marker.lat) && Number.isFinite(marker.lng));
   const fallback = center || [HARARE[0], HARARE[1]];
   const initial = points.length ? [points[0].lat, points[0].lng] : fallback;
+  const routePath = routeCoordinates
+    .filter((coordinate) => Array.isArray(coordinate) && Number.isFinite(coordinate[0]) && Number.isFinite(coordinate[1]))
+    .map(([lng, lat]) => [lat, lng]);
 
   return (
     <div className={`relative h-full w-full ${className}`} style={height ? { height } : undefined}>
@@ -105,6 +109,18 @@ export default function MapCanvas({
           maxZoom={19}
         />
         <ViewController points={points} zoom={zoom} center={fallback} />
+        {routePath.length > 1 && (
+          <Polyline
+            positions={routePath}
+            pathOptions={{
+              color: dark ? '#34d399' : '#059669',
+              weight: 5,
+              opacity: 0.9,
+              lineCap: 'round',
+              lineJoin: 'round',
+            }}
+          />
+        )}
         {radiusKm && points.length === 1 && (
           <Circle
             center={[points[0].lat, points[0].lng]}

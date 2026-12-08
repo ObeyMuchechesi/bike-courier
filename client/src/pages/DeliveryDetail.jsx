@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, errorMessage, isInsufficientFunds } from '../api/client';
 import BidModal from '../components/BidModal';
@@ -21,10 +21,16 @@ import {
   VEHICLES,
 } from '../lib/format';
 
-const routeQuery = (stop) =>
-  stop?.coordinates?.length === 2
-    ? `https://www.google.com/maps/dir/?api=1&destination=${stop.coordinates[1]},${stop.coordinates[0]}`
-    : null;
+const routeQuery = (stop) => {
+  if (stop?.coordinates?.length !== 2) return null;
+  const [lng, lat] = stop.coordinates;
+  const isApple =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return isApple
+    ? `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=d`
+    : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+};
 
 const MapCanvas = lazy(() => import('../components/MapCanvas'));
 
@@ -46,9 +52,12 @@ export default function DeliveryDetail() {
   const [bidOpen, setBidOpen] = useState(false);
   const [otpInput, setOtpInput] = useState('');
   const [trackingOn, setTrackingOn] = useState(false);
+  const [roadRoute, setRoadRoute] = useState(null);
+  const [routeError, setRouteError] = useState('');
   const [ratingComment, setRatingComment] = useState('');
   const [ratingBusy, setRatingBusy] = useState(false);
   const [sosOpen, setSosOpen] = useState(false);
+  const lastRouteRequest = useRef({ deliveryId: '', destination: '', at: 0 });
 
   const isClient = user?.role === 'client';
   const isRider = user?.role === 'rider';
@@ -97,7 +106,71 @@ export default function DeliveryDetail() {
     return Boolean(riderId) && String(riderId) === String(user._id);
   }, [delivery, user._id]);
 
-  // Stream the rider's position while the parcel is in their hands.
+  useEffect(() => {
+    if (!delivery || !LIVE.includes(delivery.status) || (!isClient && !assignedToMe)) {
+      setRoadRoute(null);
+      setRouteError('');
+      return undefined;
+    }
+
+    const destination = isRider && delivery.status === 'assigned' ? 'pickup' : 'dropoff';
+    const origin = delivery.tracking || user.location;
+    const params =
+      isRider && origin && Number.isFinite(Number(origin.lat)) && Number.isFinite(Number(origin.lng))
+        ? { lat: Number(origin.lat), lng: Number(origin.lng) }
+        : undefined;
+
+    if (isRider && !params) {
+      setRoadRoute(null);
+      setRouteError('Share your location to plan a road route to the next stop.');
+      return undefined;
+    }
+
+    const now = Date.now();
+    const previousRequest = lastRouteRequest.current;
+    if (
+      isRider &&
+      previousRequest.deliveryId === id &&
+      previousRequest.destination === destination &&
+      now - previousRequest.at < 30000
+    ) {
+      return undefined;
+    }
+    lastRouteRequest.current = { deliveryId: id, destination, at: now };
+
+    let cancelled = false;
+    setRouteError('');
+    api
+      .get(`/deliveries/${id}/route`, { params })
+      .then(({ data }) => {
+        if (cancelled) return;
+        setRoadRoute(data.route);
+        if (data.route?.source !== 'osrm') {
+          setRouteError('Road routing is unavailable right now. Use the maps app for turn-by-turn directions.');
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setRoadRoute(null);
+        setRouteError(errorMessage(err, 'Could not load the road route.'));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    assignedToMe,
+    delivery?.status,
+    delivery?.tracking?.lat,
+    delivery?.tracking?.lng,
+    id,
+    isClient,
+    isRider,
+    user.location?.lat,
+    user.location?.lng,
+  ]);
+
+  // Share the rider's live position while the parcel is assigned.
   useEffect(() => {
     if (!trackingOn || !assignedToMe) return undefined;
     if (!delivery || !['assigned', 'picked_up', 'in_transit'].includes(delivery.status)) return undefined;
@@ -110,10 +183,11 @@ export default function DeliveryDetail() {
       navigator.geolocation.getCurrentPosition(
         async (position) => {
           try {
-            await api.post(`/deliveries/${id}/location`, {
+            const { data } = await api.post(`/deliveries/${id}/location`, {
               lat: position.coords.latitude,
               lng: position.coords.longitude,
             });
+            setDelivery((current) => (current ? { ...current, tracking: data.tracking } : current));
             setNotice(`Live location shared ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`);
           } catch {
             setNotice('Could not share your location — check your connection.');
@@ -235,10 +309,16 @@ export default function DeliveryDetail() {
   const dropoffMaps = routeQuery(delivery.dropoff?.coordinates ? delivery.dropoff : null);
   const clientPhone = delivery.client?.phone;
   const riderPhone = delivery.assignedRider?.phone;
-  const showTracking = delivery.tracking && ['picked_up', 'in_transit'].includes(delivery.status);
+  const showTracking = delivery.tracking && LIVE.includes(delivery.status);
+  const nextStop = delivery.status === 'assigned' ? delivery.pickup : delivery.dropoff;
+  const nextStopMaps = routeQuery(nextStop);
 
   const mapMarkers = [];
-  if (delivery.unlocked && delivery.pickup?.coordinates?.length === 2) {
+  if (
+    delivery.unlocked &&
+    delivery.pickup?.coordinates?.length === 2 &&
+    (!assignedToMe || delivery.status === 'assigned')
+  ) {
     mapMarkers.push({
       id: 'pickup',
       lng: delivery.pickup.coordinates[0],
@@ -247,7 +327,11 @@ export default function DeliveryDetail() {
       label: 'P',
     });
   }
-  if (delivery.unlocked && delivery.dropoff?.coordinates?.length === 2) {
+  if (
+    delivery.unlocked &&
+    delivery.dropoff?.coordinates?.length === 2 &&
+    (!assignedToMe || delivery.status !== 'assigned')
+  ) {
     mapMarkers.push({
       id: 'dropoff',
       lng: delivery.dropoff.coordinates[0],
@@ -408,7 +492,7 @@ export default function DeliveryDetail() {
               <div className="mt-5">
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-                    {showTracking ? 'Live location' : 'Route'}
+                    {showTracking ? 'Live location and road route' : 'Road route'}
                   </h3>
                   <span className="text-xs text-slate-500">
                     {showTracking && delivery.tracking.at ? `Rider updated ${relativeTime(delivery.tracking.at)}` : ''}
@@ -416,16 +500,31 @@ export default function DeliveryDetail() {
                 </div>
                 <div className="overflow-hidden rounded-2xl ring-1 ring-slate-200">
                   <Suspense fallback={<div className="h-[240px] w-full bg-slate-100" />}>
-                    <MapCanvas markers={mapMarkers} height={240} zoom={14} />
+                    <MapCanvas
+                      markers={mapMarkers}
+                      routeCoordinates={roadRoute?.coordinates}
+                      height={240}
+                      zoom={14}
+                    />
                   </Suspense>
                 </div>
+                {routeError && <p className="mt-2 text-xs text-amber-700">{routeError}</p>}
+                {roadRoute?.source === 'osrm' && (
+                  <p className="mt-2 text-xs text-slate-500">
+                    Road route · {km(roadRoute.distanceKm)} · about {duration(roadRoute.minutes)}
+                  </p>
+                )}
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-brand-500" /> Pickup
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-ink-900" /> Drop-off
-                  </span>
+                  {mapMarkers.some((marker) => marker.id === 'pickup') && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-brand-500" /> Pickup
+                    </span>
+                  )}
+                  {mapMarkers.some((marker) => marker.id === 'dropoff') && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-ink-900" /> Drop-off
+                    </span>
+                  )}
                   {showTracking && (
                     <span className="inline-flex items-center gap-1.5">
                       <span className="h-2 w-2 rounded-full bg-rose-500" /> Rider
@@ -674,6 +773,32 @@ export default function DeliveryDetail() {
                 </>
               )}
 
+              {assignedToMe && LIVE.includes(delivery.status) && (
+                <div className="space-y-3">
+                  {nextStopMaps && (
+                    <a
+                      href={nextStopMaps}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn-primary block w-full text-center"
+                    >
+                      Navigate to {delivery.status === 'assigned' ? 'pickup' : 'drop-off'}
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTrackingOn((current) => !current)}
+                    className={`w-full rounded-xl px-4 py-2 text-sm font-semibold ring-1 transition ${
+                      trackingOn
+                        ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                        : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {trackingOn ? 'Live location on — tap to stop' : 'Share live location with the client'}
+                  </button>
+                </div>
+              )}
+
               {assignedToMe && delivery.status === 'picked_up' && (
                 <>
                   <PhotoCapture
@@ -695,18 +820,6 @@ export default function DeliveryDetail() {
 
               {assignedToMe && ['picked_up', 'in_transit'].includes(delivery.status) && (
                 <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => setTrackingOn((current) => !current)}
-                    className={`w-full rounded-xl px-4 py-2 text-sm font-semibold ring-1 transition ${
-                      trackingOn
-                        ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
-                        : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {trackingOn ? 'Live location on — tap to stop' : 'Share live location with the client'}
-                  </button>
-
                   <label className="label" htmlFor="otp">
                     Handover code from the client
                   </label>
