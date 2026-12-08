@@ -1,5 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { CATEGORY_OPTIONS, statusLabel } from '../lib/format';
 import { Notice } from './ui';
 
@@ -8,7 +9,7 @@ const MapCanvas = lazy(() => import('./MapCanvas'));
 const HARARE_CENTER = [-17.8292, 31.0522];
 
 const CATEGORY_ICONS = {
-  bike: '🚲',
+  bike: '🏍️',
   document: '📄',
   small_parcel: '📦',
   food: '🍔',
@@ -25,9 +26,12 @@ const HOME_SHORTCUTS = [
 ];
 
 export default function ClientMapHome({ deliveries, error, user }) {
+  const { logout } = useAuth();
   const navigate = useNavigate();
   const [selectedPin, setSelectedPin] = useState(null);
-  const openCount = deliveries.filter((delivery) => delivery.status === 'bidding').length;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const pickupAddress = user.location?.address || user.location?.area;
+  const areaLabel = user.location?.area || 'Harare, ZW';
   const savedCenter =
     user.location &&
     Number.isFinite(Number(user.location.lat)) &&
@@ -71,9 +75,9 @@ export default function ClientMapHome({ deliveries, error, user }) {
     delivery.status === 'bidding' ? `/bids/${delivery._id}` : `/deliveries/${delivery._id}`;
 
   return (
-    <div className="relative h-full min-h-0 overflow-hidden bg-[#101114] text-white">
+    <div className="relative h-full min-h-0 overflow-hidden bg-[#0F1420] text-white">
       <div className="absolute inset-0">
-        <Suspense fallback={<div className="h-full w-full bg-[#101114]" />}>
+        <Suspense fallback={<div className="h-full w-full bg-[#0F1420]" />}>
           <MapCanvas
             markers={markers}
             center={center}
@@ -85,26 +89,78 @@ export default function ClientMapHome({ deliveries, error, user }) {
         </Suspense>
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-3 sm:p-4">
-        <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#17181c]/95 p-3 shadow-float backdrop-blur-xl lg:ml-4 lg:mr-auto">
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400">
-              Your courier map
-            </p>
-            <p className="mt-0.5 truncate text-sm font-semibold text-white">
-              {openCount} {openCount === 1 ? 'request taking bids' : 'requests taking bids'}
-            </p>
-          </div>
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-4 pt-[calc(env(safe-area-inset-top)_+_1rem)]">
+        <div className="pointer-events-auto flex items-center justify-between">
+          <button
+            type="button"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+            aria-controls="client-map-menu"
+            onClick={() => setMenuOpen((open) => !open)}
+            className="relative flex h-12 w-12 items-center justify-center rounded-full bg-[#1c1c1e] text-white shadow-xl"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" />
+            </svg>
+          </button>
           <Link
             to="/deliveries/new"
-            className="shrink-0 rounded-xl bg-brand-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-brand-500"
+            className="flex items-center gap-2 rounded-full bg-[#1c1c1e] px-4 py-2.5 text-white shadow-xl"
+            aria-label="Choose pickup area"
           >
-            New delivery
+            <span className="text-xs font-semibold">{areaLabel}</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </Link>
         </div>
 
+        {menuOpen && (
+          <div
+            id="client-map-menu"
+            className="pointer-events-auto absolute left-4 top-[calc(env(safe-area-inset-top)_+_5rem)] w-56 rounded-2xl border border-white/10 bg-[#1c1c1e] p-2 text-sm shadow-xl"
+          >
+            <p className="px-3 py-2 text-xs font-medium text-gray-400">{user.name}</p>
+            <Link
+              to="/deliveries/new"
+              onClick={() => setMenuOpen(false)}
+              className="block rounded-xl px-3 py-2.5 font-semibold text-white hover:bg-white/10"
+            >
+              New delivery
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                navigate('/login');
+              }}
+              className="w-full rounded-xl px-3 py-2.5 text-left font-semibold text-gray-300 hover:bg-white/10"
+            >
+              Sign out
+            </button>
+          </div>
+        )}
+
+        <div className="pointer-events-none absolute left-1/2 top-[22dvh] w-max max-w-[calc(100%-2rem)] -translate-x-1/2 lg:top-[35dvh]">
+          <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-white/10 bg-[#1c1c1e]/90 px-4 py-3 text-white shadow-xl backdrop-blur-md">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Pickup point</p>
+              <p className="max-w-[13rem] truncate text-sm font-bold">
+                {pickupAddress || 'Choose a pickup point'}
+              </p>
+            </div>
+            <Link
+              to="/deliveries/new"
+              aria-label="Set pickup point"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gray-800 text-lg text-gray-300"
+            >
+              ›
+            </Link>
+          </div>
+        </div>
+
         {selectedPin && (
-          <div className="pointer-events-auto mx-auto mt-2 max-w-md rounded-xl border border-white/10 bg-[#17181c]/95 px-4 py-3 shadow-float backdrop-blur-xl lg:ml-4 lg:mr-auto">
+          <div className="pointer-events-auto mx-auto mt-3 max-w-md rounded-xl border border-white/10 bg-[#17181c]/95 px-4 py-3 shadow-float backdrop-blur-xl lg:ml-4 lg:mr-auto">
             <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
               {selectedPin.stopLabel || 'Map pin'}
             </p>
@@ -114,35 +170,22 @@ export default function ClientMapHome({ deliveries, error, user }) {
         )}
       </div>
 
-      <div className="absolute inset-x-0 bottom-[4.25rem] z-20 lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[27rem]">
-        <section className="mx-auto flex max-h-[70dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121316] shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
+      <div className="absolute inset-x-0 bottom-0 z-20 lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[27rem]">
+        <section className="mx-auto flex max-h-[70dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121212] shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
           <div className="flex justify-center pt-2.5 lg:hidden">
             <div className="h-1 w-10 rounded-full bg-gray-600" />
           </div>
 
-          <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-4">
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-gray-500">Welcome back</p>
-              <h1 className="mt-0.5 truncate text-lg font-bold text-white">
-                {user.name.split(' ')[0]}, where to?
-              </h1>
-            </div>
-            <span className="shrink-0 rounded-full bg-brand-500/15 px-3 py-1.5 text-xs font-bold text-brand-200">
-              Free to post
-            </span>
-          </div>
-
-          <div className="px-5 pb-4">
-            <p className="mb-2.5 text-[10px] font-bold uppercase tracking-wide text-gray-500">Quick start</p>
+          <div className="px-5 pb-4 pt-4">
             <div className="scrollbar-hide flex gap-2 overflow-x-auto pb-1">
               {HOME_SHORTCUTS.map((category) => (
                 <Link
                   key={category.id}
                   to={category.category ? `/deliveries/new?category=${category.category}` : '/deliveries/new'}
-                  className={`flex min-w-[5.25rem] shrink-0 flex-col items-center gap-1.5 rounded-2xl border px-3 py-3 text-center transition active:scale-[.98] ${
+                  className={`flex min-w-[5.25rem] shrink-0 flex-col items-start gap-1.5 rounded-2xl border px-3 py-3 text-left transition active:scale-[.98] ${
                     category.id === 'bike'
                       ? 'border-blue-500/50 bg-[#2c2c6b] text-white'
-                      : 'border-white/[0.06] bg-[#1c1d21] hover:border-brand-500/50 hover:bg-[#24262b]'
+                      : 'border-white/[0.06] bg-[#1c1c1e] hover:border-brand-500/50 hover:bg-[#24262b]'
                   }`}
                 >
                   <span className="text-xl" aria-hidden="true">{CATEGORY_ICONS[category.id]}</span>
@@ -157,14 +200,14 @@ export default function ClientMapHome({ deliveries, error, user }) {
           <div className="px-5 pb-4">
             <Link
               to="/deliveries/new"
-              className="flex items-center gap-3 rounded-2xl bg-[#1c1d21] px-4 py-4 ring-1 ring-white/[0.05] transition hover:bg-[#24262b]"
+              className="flex items-center gap-3 rounded-2xl bg-[#1c1c1e] px-4 py-4 ring-1 ring-white/[0.05] transition hover:bg-[#24262b]"
             >
               <svg className="h-5 w-5 shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <circle cx="11" cy="11" r="7" />
                 <path d="m20 20-3.5-3.5" strokeLinecap="round" />
               </svg>
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-200">
-                Where should your parcel go?
+                Where to &amp; for how much?
               </span>
               <span className="text-lg text-gray-500" aria-hidden="true">›</span>
             </Link>
@@ -177,7 +220,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
 
             {error && <Notice tone="error">{error}</Notice>}
             {!error && deliveries.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 rounded-2xl bg-[#1c1d21] px-5 py-8 text-center">
+              <div className="flex flex-col items-center gap-3 rounded-2xl bg-[#1c1c1e] px-5 py-8 text-center">
                 <span className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-500/10 text-xl">📦</span>
                 <h3 className="text-sm font-semibold text-white">No deliveries yet</h3>
                 <p className="max-w-xs text-xs leading-relaxed text-gray-400">
@@ -193,7 +236,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
                   <Link
                     key={delivery._id}
                     to={openDelivery(delivery)}
-                    className="flex items-center gap-3 rounded-2xl bg-[#1c1d21] p-3 transition hover:bg-[#24262b]"
+                    className="flex items-center gap-3 rounded-2xl bg-[#1c1c1e] p-3 transition hover:bg-[#24262b]"
                   >
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.06] text-xs font-bold text-brand-200">
                       {CATEGORY_OPTIONS.find((item) => item.id === delivery.parcelCategory)?.label.charAt(0) || 'P'}
