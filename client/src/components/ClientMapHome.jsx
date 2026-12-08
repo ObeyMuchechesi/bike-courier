@@ -171,7 +171,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
       </div>
 
       <div className="absolute inset-x-0 bottom-0 z-20 lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[27rem]">
-        <section className="mx-auto flex max-h-[70dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121212] shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
+        <section className="mx-auto flex max-h-[48dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121212] shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
           <div className="flex justify-center pt-2.5 lg:hidden">
             <div className="h-1 w-10 rounded-full bg-gray-600" />
           </div>

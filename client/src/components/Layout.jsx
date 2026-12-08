@@ -32,9 +32,9 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const links = navFor(user?.role);
-  const fullBleed =
-    location.pathname === '/jobs' || (user?.role === 'client' && location.pathname === '/client');
-  const immersiveClientMap = user?.role === 'client' && location.pathname === '/client';
+  const immersiveClientMap =
+    user?.role === 'client' && ['/client', '/dashboard'].includes(location.pathname);
+  const fullBleed = location.pathname === '/jobs' || immersiveClientMap;
   const darkMap = fullBleed;
 
   return (

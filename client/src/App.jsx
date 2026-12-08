@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
 import { Loader } from './components/ui';
 import { useAuth } from './context/AuthContext';
+import { homeFor } from './lib/format';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -24,13 +25,21 @@ function Protected({ roles, children }) {
   return children;
 }
 
+function HomeRoute() {
+  const { user, loading } = useAuth();
+
+  if (loading) return <Loader label="Checking your session…" />;
+  if (user) return <Navigate to={homeFor(user.role)} replace />;
+  return <Landing />;
+}
+
 export default function App() {
   return (
     <>
       <InstallPrompt />
       <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Landing />} />
+        <Route index element={<HomeRoute />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
 
