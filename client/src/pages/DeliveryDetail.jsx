@@ -21,19 +21,100 @@ import {
   VEHICLES,
 } from '../lib/format';
 
-const routeQuery = (stop) => {
+const mapCoordinates = (stop) => {
   if (stop?.coordinates?.length !== 2) return null;
   const [lng, lat] = stop.coordinates;
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return null;
+  return { lat: Number(lat), lng: Number(lng) };
+};
+
+const routeQuery = (stop) => {
+  const coordinates = mapCoordinates(stop);
+  if (!coordinates) return null;
+  const { lat, lng } = coordinates;
   const isApple =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   return isApple
     ? `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=d`
-    : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+    : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving&dir_action=navigate`;
+};
+
+const googleMapsQuery = (stop) => {
+  const coordinates = mapCoordinates(stop);
+  if (!coordinates) return null;
+  return `https://www.google.com/maps/dir/?api=1&destination=${coordinates.lat},${coordinates.lng}&travelmode=driving&dir_action=navigate`;
+};
+
+const wazeQuery = (stop) => {
+  const coordinates = mapCoordinates(stop);
+  if (!coordinates) return null;
+  return `https://waze.com/ul?ll=${coordinates.lat}%2C${coordinates.lng}&navigate=yes`;
 };
 
 const routeDistanceLabel = (distanceMeters) =>
   distanceMeters >= 1000 ? km(distanceMeters / 1000) : `${Math.round(distanceMeters / 10) * 10} m`;
+
+const routeProgress = (position, coordinates) => {
+  if (!position || !Array.isArray(coordinates) || coordinates.length < 2) return null;
+  const metersPerDegree = 111320;
+  const cosine = Math.cos((position.lat * Math.PI) / 180);
+  let distanceAlong = 0;
+  let nearestDistance = Infinity;
+  let nearestProgress = 0;
+
+  for (let index = 1; index < coordinates.length; index += 1) {
+    const [startLng, startLat] = coordinates[index - 1];
+    const [endLng, endLat] = coordinates[index];
+    const startX = (startLng - position.lng) * metersPerDegree * cosine;
+    const startY = (startLat - position.lat) * metersPerDegree;
+    const endX = (endLng - position.lng) * metersPerDegree * cosine;
+    const endY = (endLat - position.lat) * metersPerDegree;
+    const deltaX = endX - startX;
+    const deltaY = endY - startY;
+    const segmentLength = Math.hypot(deltaX, deltaY);
+    if (!Number.isFinite(segmentLength)) continue;
+
+    const fraction = segmentLength
+      ? Math.min(1, Math.max(0, -(startX * deltaX + startY * deltaY) / (segmentLength ** 2)))
+      : 0;
+    const offsetX = startX + fraction * deltaX;
+    const offsetY = startY + fraction * deltaY;
+    const distanceToSegment = Math.hypot(offsetX, offsetY);
+
+    if (distanceToSegment < nearestDistance) {
+      nearestDistance = distanceToSegment;
+      nearestProgress = distanceAlong + segmentLength * fraction;
+    }
+    distanceAlong += segmentLength;
+  }
+
+  return { distanceAlongMeters: nearestProgress, distanceFromRouteMeters: nearestDistance };
+};
+
+const nextRouteStep = (steps, distanceAlongMeters) => {
+  if (!steps?.length) return null;
+  let traversedMeters = 0;
+  for (const step of steps) {
+    const distanceMeters = Math.max(0, Number(step.distanceMeters) || 0);
+    if (distanceAlongMeters < traversedMeters + distanceMeters) {
+      return {
+        step,
+        distanceToStepEndMeters: traversedMeters + distanceMeters - distanceAlongMeters,
+      };
+    }
+    traversedMeters += distanceMeters;
+  }
+  const step = steps[steps.length - 1];
+  return { step, distanceToStepEndMeters: 0 };
+};
+
+const gpsErrorMessage = (error) => {
+  if (error.code === 1) return 'Location permission is blocked. Allow it in your browser or phone settings, then retry.';
+  if (error.code === 2) return 'The phone could not get a GPS fix. Turn on location services or move to an open area.';
+  if (error.code === 3) return 'GPS timed out. Keep the app open and retry in an open area.';
+  return 'Could not read the phone location. Check location services and retry.';
+};
 
 const MapCanvas = lazy(() => import('../components/MapCanvas'));
 
@@ -55,15 +136,22 @@ export default function DeliveryDetail() {
   const [bidOpen, setBidOpen] = useState(false);
   const [otpInput, setOtpInput] = useState('');
   const [trackingOn, setTrackingOn] = useState(false);
+  const [riderGps, setRiderGps] = useState(null);
+  const [gpsRetry, setGpsRetry] = useState(0);
+  const [gpsStatus, setGpsStatus] = useState('');
+  const [navigationActive, setNavigationActive] = useState(false);
+  const [followRider, setFollowRider] = useState(true);
   const [roadRoute, setRoadRoute] = useState(null);
   const [routeError, setRouteError] = useState('');
   const [ratingComment, setRatingComment] = useState('');
   const [ratingBusy, setRatingBusy] = useState(false);
   const [sosOpen, setSosOpen] = useState(false);
-  const lastRouteRequest = useRef({ deliveryId: '', destination: '', at: 0 });
+  const trackingRef = useRef(null);
+  const lastLocationSentAt = useRef(0);
 
   const isClient = user?.role === 'client';
   const isRider = user?.role === 'rider';
+  trackingRef.current = delivery?.tracking || null;
 
   const load = useCallback(async () => {
     try {
@@ -110,6 +198,17 @@ export default function DeliveryDetail() {
   }, [delivery, user._id]);
 
   useEffect(() => {
+    if (assignedToMe && delivery && LIVE.includes(delivery.status)) {
+      setTrackingOn(true);
+      setFollowRider(true);
+      setGpsStatus('Waiting for a GPS fix before sharing your location.');
+      return;
+    }
+    setTrackingOn(false);
+    setNavigationActive(false);
+  }, [assignedToMe, delivery?._id, delivery?.status]);
+
+  useEffect(() => {
     if (!delivery || !LIVE.includes(delivery.status) || (!isClient && !assignedToMe)) {
       setRoadRoute(null);
       setRouteError('');
@@ -117,55 +216,53 @@ export default function DeliveryDetail() {
     }
 
     const destination = isRider && delivery.status === 'assigned' ? 'pickup' : 'dropoff';
-    const origin = delivery.tracking || user.location;
-    const params =
-      isRider && origin && Number.isFinite(Number(origin.lat)) && Number.isFinite(Number(origin.lng))
-        ? { lat: Number(origin.lat), lng: Number(origin.lng) }
-        : undefined;
-
-    if (isRider && !params) {
-      setRoadRoute(null);
-      setRouteError('Share your location to plan a road route to the next stop.');
-      return undefined;
-    }
-
-    const now = Date.now();
-    const previousRequest = lastRouteRequest.current;
-    if (
-      isRider &&
-      previousRequest.deliveryId === id &&
-      previousRequest.destination === destination &&
-      now - previousRequest.at < 30000
-    ) {
-      return undefined;
-    }
-    lastRouteRequest.current = { deliveryId: id, destination, at: now };
-
     let cancelled = false;
-    setRouteError('');
-    api
-      .get(`/deliveries/${id}/route`, { params })
-      .then(({ data }) => {
-        if (cancelled) return;
-        setRoadRoute(data.route);
-        if (!['ors', 'osrm'].includes(data.route?.source)) {
-          setRouteError('Road routing is unavailable right now. Use the maps app for turn-by-turn directions.');
-        }
-      })
-      .catch((err) => {
-        if (cancelled) return;
+    let pending = false;
+    const loadRoute = () => {
+      const origin = isRider ? trackingRef.current : trackingRef.current || user.location;
+      const params =
+        isRider && origin && Number.isFinite(Number(origin.lat)) && Number.isFinite(Number(origin.lng))
+          ? { lat: Number(origin.lat), lng: Number(origin.lng) }
+          : undefined;
+
+      if (isRider && !params) {
         setRoadRoute(null);
-        setRouteError(errorMessage(err, 'Could not load the road route.'));
-      });
+        setRouteError('Waiting for a shared GPS fix to plan a road route to the next stop.');
+        return;
+      }
+
+      if (pending) return;
+      pending = true;
+      setRouteError('');
+      api
+        .get(`/deliveries/${id}/route`, { params })
+        .then(({ data }) => {
+          if (cancelled) return;
+          setRoadRoute(data.route);
+          if (!['ors', 'osrm'].includes(data.route?.source)) {
+            setRouteError('Road routing is unavailable right now. Use the maps app for turn-by-turn directions.');
+          }
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setRoadRoute(null);
+          setRouteError(errorMessage(err, 'Could not load the road route.'));
+        })
+        .finally(() => {
+          pending = false;
+        });
+    };
+
+    loadRoute();
+    const timer = isRider ? setInterval(loadRoute, 30000) : null;
 
     return () => {
       cancelled = true;
+      if (timer) clearInterval(timer);
     };
   }, [
     assignedToMe,
     delivery?.status,
-    delivery?.tracking?.lat,
-    delivery?.tracking?.lng,
     id,
     isClient,
     isRider,
@@ -173,40 +270,57 @@ export default function DeliveryDetail() {
     user.location?.lng,
   ]);
 
-  // Share the rider's live position while the parcel is assigned.
+  // Live sharing only runs for this rider's active delivery and stops on terminal status.
   useEffect(() => {
     if (!trackingOn || !assignedToMe) return undefined;
     if (!delivery || !['assigned', 'picked_up', 'in_transit'].includes(delivery.status)) return undefined;
     if (!navigator.geolocation) {
-      setNotice('This browser cannot share a location.');
+      setGpsStatus('This browser cannot read your location. Use an external maps app for guidance.');
+      setTrackingOn(false);
       return undefined;
     }
 
-    const ping = () =>
-      navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          try {
-            const { data } = await api.post(`/deliveries/${id}/location`, {
-              lat: position.coords.latitude,
-              lng: position.coords.longitude,
-            });
-            setDelivery((current) => (current ? { ...current, tracking: data.tracking } : current));
-            setNotice(`Live location shared ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`);
-          } catch {
-            setNotice('Could not share your location — check your connection.');
-          }
-        },
-        () => {
-          setNotice('Location permission was declined.');
-          setTrackingOn(false);
-        },
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
+    setGpsStatus('Waiting for a GPS fix before sharing your location.');
+    const watchId = navigator.geolocation.watchPosition(
+      async (position) => {
+        const accuracyMeters = Number.isFinite(position.coords.accuracy)
+          ? Math.max(0, position.coords.accuracy)
+          : null;
+        const fix = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          accuracyMeters,
+          at: new Date().toISOString(),
+        };
+        setRiderGps(fix);
 
-    ping();
-    const timer = setInterval(ping, 15000);
-    return () => clearInterval(timer);
-  }, [trackingOn, assignedToMe, delivery?.status, id]);
+        if (Date.now() - lastLocationSentAt.current < 15000) return;
+        lastLocationSentAt.current = Date.now();
+        try {
+          const { data } = await api.post(`/deliveries/${id}/location`, {
+            lat: fix.lat,
+            lng: fix.lng,
+            accuracyMeters,
+          });
+          setDelivery((current) => (current ? { ...current, tracking: data.tracking } : current));
+          setGpsStatus(
+            accuracyMeters == null
+              ? 'Live location is sharing with the client.'
+              : `Live location shared · GPS accuracy ±${Math.round(accuracyMeters)} m.`
+          );
+        } catch (err) {
+          setGpsStatus(`GPS is available, but sharing failed: ${errorMessage(err, 'check your connection')}`);
+        }
+      },
+      (error) => {
+        setGpsStatus(gpsErrorMessage(error));
+        setTrackingOn(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [trackingOn, gpsRetry, assignedToMe, delivery?.status, id]);
 
   const run = async (label, fn) => {
     setBusy(label);
@@ -294,6 +408,13 @@ export default function DeliveryDetail() {
       setNotice(data.message || 'SOS logged. Help is on the way.');
     });
 
+  const stopFollowing = useCallback(() => setFollowRider(false), []);
+  const resumeFollowing = useCallback(() => setFollowRider(true), []);
+  const startNavigation = () => {
+    setNavigationActive(true);
+    setFollowRider(true);
+  };
+
   if (loading) return <Loader label="Loading delivery…" />;
   if (error) {
     return (
@@ -314,7 +435,34 @@ export default function DeliveryDetail() {
   const riderPhone = delivery.assignedRider?.phone;
   const showTracking = delivery.tracking && LIVE.includes(delivery.status);
   const nextStop = delivery.status === 'assigned' ? delivery.pickup : delivery.dropoff;
-  const nextStopMaps = routeQuery(nextStop);
+  const nextStopGoogleMaps = googleMapsQuery(nextStop);
+  const nextStopWaze = wazeQuery(nextStop);
+  const nextStopLabel = delivery.status === 'assigned' ? 'pickup' : 'drop-off';
+  const liveRiderLocation =
+    isRider && assignedToMe ? riderGps || delivery.tracking : showTracking ? delivery.tracking : null;
+  const currentRouteProgress = routeProgress(liveRiderLocation, roadRoute?.coordinates);
+  const upcomingStep = currentRouteProgress
+    ? nextRouteStep(roadRoute?.steps, currentRouteProgress.distanceAlongMeters)
+    : null;
+  const remainingMinutes =
+    roadRoute?.minutes && roadRoute.distanceKm
+      ? Math.max(
+          1,
+          Math.round(
+            roadRoute.minutes *
+              (currentRouteProgress
+                ? Math.max(0, 1 - currentRouteProgress.distanceAlongMeters / (roadRoute.distanceKm * 1000))
+                : 1)
+          )
+        )
+      : roadRoute?.minutes;
+  const offRouteDistance =
+    currentRouteProgress &&
+    liveRiderLocation?.accuracyMeters != null &&
+    liveRiderLocation.accuracyMeters <= 100 &&
+    currentRouteProgress.distanceFromRouteMeters > Math.max(100, liveRiderLocation.accuracyMeters * 2)
+      ? currentRouteProgress.distanceFromRouteMeters
+      : null;
 
   const mapMarkers = [];
   if (
@@ -343,8 +491,14 @@ export default function DeliveryDetail() {
       label: 'D',
     });
   }
-  if (showTracking) {
-    mapMarkers.push({ id: 'rider', lat: delivery.tracking.lat, lng: delivery.tracking.lng, tone: 'rose', label: 'R' });
+  if (liveRiderLocation) {
+    mapMarkers.push({
+      id: 'rider',
+      lat: liveRiderLocation.lat,
+      lng: liveRiderLocation.lng,
+      tone: 'rose',
+      label: 'R',
+    });
   }
 
   return (
@@ -495,10 +649,18 @@ export default function DeliveryDetail() {
               <div className="mt-5">
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-                    {showTracking ? 'Live location and road route' : 'Road route'}
+                    {liveRiderLocation ? 'Live location and road route' : 'Road route'}
                   </h3>
                   <span className="text-xs text-slate-500">
-                    {showTracking && delivery.tracking.at ? `Rider updated ${relativeTime(delivery.tracking.at)}` : ''}
+                    {liveRiderLocation && delivery.tracking?.at
+                      ? `Rider updated ${relativeTime(delivery.tracking.at)}${
+                          delivery.tracking?.accuracyMeters != null
+                            ? ` · ${
+                                delivery.tracking.accuracyMeters > 100 ? 'low GPS accuracy' : 'GPS'
+                              } ±${Math.round(delivery.tracking.accuracyMeters)} m`
+                            : ''
+                        }`
+                      : ''}
                   </span>
                 </div>
                 <div className="overflow-hidden rounded-2xl ring-1 ring-slate-200">
@@ -506,23 +668,67 @@ export default function DeliveryDetail() {
                     <MapCanvas
                       markers={mapMarkers}
                       routeCoordinates={roadRoute?.coordinates}
+                      center={
+                        liveRiderLocation
+                          ? [liveRiderLocation.lat, liveRiderLocation.lng]
+                          : undefined
+                      }
                       height={240}
                       zoom={14}
                       showControls
+                      location={liveRiderLocation}
+                      locationAccuracy={liveRiderLocation?.accuracyMeters}
+                      fitBounds={!(isRider && assignedToMe && liveRiderLocation)}
+                      followLocation={isRider && assignedToMe && Boolean(liveRiderLocation) && followRider}
+                      onLocate={resumeFollowing}
+                      onMapDrag={stopFollowing}
                     />
                   </Suspense>
                 </div>
                 {routeError && <p className="mt-2 text-xs text-amber-700">{routeError}</p>}
-                {['ors', 'osrm'].includes(roadRoute?.source) && (
+                {roadRoute?.source === 'osrm' && (
                   <p className="mt-2 text-xs text-slate-500">
-                    {roadRoute.source === 'ors' ? 'Cycling route' : 'Road route'} · {km(roadRoute.distanceKm)} ·
-                    {' '}about {duration(roadRoute.minutes)}
+                    General road route · not motorcycle-specific · {km(roadRoute.distanceKm)} ·{' '}
+                    about {duration(roadRoute.minutes)}
                   </p>
+                )}
+                {isRider && assignedToMe && LIVE.includes(delivery.status) && navigationActive && (
+                  <div className="mt-3 rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                      Next · {nextStopLabel}
+                    </p>
+                    <p className="mt-1 text-base font-bold text-slate-900">
+                      {upcomingStep?.step.instruction ||
+                        (roadRoute?.source === 'osrm'
+                          ? 'Follow the highlighted road to the next stop.'
+                          : 'Waiting for a route and GPS fix…')}
+                    </p>
+                    {upcomingStep && (
+                      <p className="mt-1 text-sm text-slate-700">
+                        {routeDistanceLabel(upcomingStep.distanceToStepEndMeters)} to the next instruction
+                      </p>
+                    )}
+                    {remainingMinutes && (
+                      <p className="mt-1 text-sm text-slate-700">
+                        Estimated ETA: about {duration(remainingMinutes)} to {nextStopLabel}
+                      </p>
+                    )}
+                    {offRouteDistance != null && (
+                      <p role="status" className="mt-2 text-xs font-semibold text-amber-800">
+                        You appear about {routeDistanceLabel(offRouteDistance)} from this route. Check the
+                        map or recalculate with an external navigation app.
+                      </p>
+                    )}
+                    <p className="mt-2 text-[11px] text-slate-600">
+                      Directions use a general road profile, not a motorcycle-specific profile. Follow local
+                      signs and road conditions.
+                    </p>
+                  </div>
                 )}
                 {roadRoute?.steps?.length > 0 && (
                   <div className="mt-3 rounded-xl bg-slate-50 p-4">
                     <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      Upcoming directions
+                      {navigationActive && isRider && assignedToMe ? 'Route directions' : 'Upcoming directions'}
                     </h4>
                     <ol className="mt-3 space-y-3">
                       {roadRoute.steps.slice(0, 5).map((step, index) => (
@@ -553,7 +759,7 @@ export default function DeliveryDetail() {
                       <span className="h-2 w-2 rounded-full bg-ink-900" /> Drop-off
                     </span>
                   )}
-                  {showTracking && (
+                  {liveRiderLocation && (
                     <span className="inline-flex items-center gap-1.5">
                       <span className="h-2 w-2 rounded-full bg-rose-500" /> Rider
                     </span>
@@ -803,27 +1009,92 @@ export default function DeliveryDetail() {
 
               {assignedToMe && LIVE.includes(delivery.status) && (
                 <div className="space-y-3">
-                  {nextStopMaps && (
-                    <a
-                      href={nextStopMaps}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn-primary block w-full text-center"
-                    >
-                      Navigate to {delivery.status === 'assigned' ? 'pickup' : 'drop-off'}
-                    </a>
-                  )}
+                  <div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-sm font-bold text-slate-900">
+                        Live location {trackingOn ? 'sharing is on' : 'sharing is paused'}
+                      </p>
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                          trackingOn ? 'bg-emerald-500' : 'bg-amber-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <p role="status" aria-live="polite" className="mt-1 text-xs text-slate-600">
+                      {gpsStatus || 'Waiting for GPS status…'}
+                    </p>
+                    {riderGps?.accuracyMeters != null && (
+                      <p
+                        className={`mt-1 text-xs ${
+                          riderGps.accuracyMeters > 100 ? 'font-semibold text-amber-800' : 'text-slate-600'
+                        }`}
+                      >
+                        Device GPS accuracy ±{Math.round(riderGps.accuracyMeters)} m
+                        {riderGps.accuracyMeters > 100 ? ' · low accuracy; move to an open area' : ''}
+                      </p>
+                    )}
+                    <p className="mt-1 text-xs text-slate-600">
+                      Last shared with the client:{' '}
+                      {delivery.tracking?.at ? relativeTime(delivery.tracking.at) : 'not shared yet'}
+                    </p>
+                    <p className="mt-2 text-[11px] leading-5 text-slate-500">
+                      Keep this page open for reliable sharing. A PWA may pause location updates when it is
+                      backgrounded or the phone is locked.
+                    </p>
+                    {!trackingOn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          lastLocationSentAt.current = 0;
+                          setGpsRetry((current) => current + 1);
+                          setTrackingOn(true);
+                        }}
+                        className="mt-3 text-xs font-bold text-emerald-700 hover:underline"
+                      >
+                        Retry GPS and location sharing
+                      </button>
+                    )}
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => setTrackingOn((current) => !current)}
-                    className={`w-full rounded-xl px-4 py-2 text-sm font-semibold ring-1 transition ${
-                      trackingOn
-                        ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
-                        : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
-                    }`}
+                    onClick={() => (navigationActive ? setNavigationActive(false) : startNavigation())}
+                    className={navigationActive ? 'btn-ghost w-full' : 'btn-primary w-full'}
                   >
-                    {trackingOn ? 'Live location on — tap to stop' : 'Share live location with the client'}
+                    {navigationActive
+                      ? 'Stop in-app guidance'
+                      : `Navigate to ${nextStopLabel}`}
                   </button>
+                  {(nextStopGoogleMaps || nextStopWaze) && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {nextStopGoogleMaps && (
+                        <a
+                          href={nextStopGoogleMaps}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-ghost text-center"
+                        >
+                          Google Maps
+                        </a>
+                      )}
+                      {nextStopWaze && (
+                        <a
+                          href={nextStopWaze}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-ghost text-center"
+                        >
+                          Waze
+                        </a>
+                      )}
+                    </div>
+                  )}
+                  {navigationActive && !liveRiderLocation?.accuracyMeters && (
+                    <p className="text-xs text-amber-800">
+                      Turn on location permission and retry to show your live position and next-turn progress.
+                    </p>
+                  )}
                 </div>
               )}
 

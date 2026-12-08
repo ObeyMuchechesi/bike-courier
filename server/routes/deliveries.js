@@ -17,6 +17,7 @@ const router = express.Router();
 
 const MAX_WEIGHT_KG = DeliveryRequest.MAX_WEIGHT_KG;
 const MAX_PHOTO_BYTES = 400 * 1024;
+const MAX_LIVE_LOCATION_AGE_MS = 2 * 60 * 1000;
 const RETURN_TRIP_KM = 3;
 const BID_SLIDE_SECONDS = 30;
 
@@ -380,9 +381,15 @@ router.get('/:id/route', auth('client', 'rider'), async (req, res, next) => {
     let destination = 'dropoff';
 
     if (riderIsAssigned && job.status !== 'delivered') {
+      const lastLocation = job.lastRiderLocation;
+      const lastLocationAge = lastLocation?.at ? Date.now() - new Date(lastLocation.at).getTime() : Infinity;
       from =
         parsePoint(req.query) ||
-        (req.user.location?.coordinates?.length === 2 ? req.user.location.coordinates : null);
+        (lastLocation?.coordinates?.length === 2 &&
+        lastLocationAge >= 0 &&
+        lastLocationAge <= MAX_LIVE_LOCATION_AGE_MS
+          ? lastLocation.coordinates
+          : null);
       if (!from) throw fail(409, 'LOCATION_REQUIRED', 'Share your location to plan a live route.');
       if (job.status === 'assigned') {
         to = job.pickup.coordinates;
@@ -409,6 +416,7 @@ router.patch('/:id', auth('client'), async (req, res, next) => {
     if (req.body.status === 'cancelled') {
       job.status = 'cancelled';
       job.cancelledAt = new Date();
+      job.lastRiderLocation = undefined;
       await job.save();
       await Bid.updateMany(
         { deliveryRequest: job._id, status: 'pending' },
@@ -725,6 +733,7 @@ router.post('/:id/status', auth('rider'), async (req, res, next) => {
 
     let commission = 0;
     if (next_ === 'delivered') {
+      job.lastRiderLocation = undefined;
       job.deliveredAt = new Date();
       const fare = round2(job.finalAmount || job.offeredAmount || 0);
       commission = round2(fare * fees().commissionRate);
@@ -756,6 +765,14 @@ router.post('/:id/location', auth('rider'), async (req, res, next) => {
   try {
     const point = parsePoint(req.body);
     if (!point) throw fail(400, 'BAD_COORDINATES', 'That location could not be read.');
+    const accuracyMeters =
+      req.body.accuracyMeters === undefined ? null : Number(req.body.accuracyMeters);
+    if (
+      accuracyMeters !== null &&
+      (!Number.isFinite(accuracyMeters) || accuracyMeters < 0 || accuracyMeters > 100000)
+    ) {
+      throw fail(400, 'BAD_ACCURACY', 'That GPS accuracy value could not be read.');
+    }
 
     const job = await DeliveryRequest.findOne({ _id: req.params.id, assignedRider: req.user._id });
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery is not assigned to you.');
@@ -764,19 +781,10 @@ router.post('/:id/location', auth('rider'), async (req, res, next) => {
     }
 
     const at = new Date();
-    job.lastRiderLocation = { coordinates: point, at };
+    job.lastRiderLocation = { coordinates: point, accuracyMeters, at };
     await job.save();
-    await User.updateOne(
-      { _id: req.user._id },
-      {
-        $set: {
-          location: { type: 'Point', coordinates: point, updatedAt: at },
-          lastLocationUpdate: at,
-        },
-      }
-    );
 
-    res.json({ tracking: { lat: point[1], lng: point[0], at } });
+    res.json({ tracking: { lat: point[1], lng: point[0], accuracyMeters, at } });
   } catch (err) {
     next(err);
   }

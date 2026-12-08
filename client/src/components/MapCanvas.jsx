@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
-import { Circle, MapContainer, Marker, Polyline, TileLayer, useMap } from 'react-leaflet';
+import { Circle, MapContainer, Marker, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import useSystemTheme from '../lib/useSystemTheme';
 
@@ -159,6 +159,38 @@ function MapControls({ zoom, location, onLocate }) {
   );
 }
 
+function PinPickerControl({ onPickLocation }) {
+  const map = useMap();
+  useMapEvents({
+    click({ latlng }) {
+      map.panTo(latlng);
+    },
+  });
+
+  const chooseCenter = () => {
+    const { lat, lng } = map.getCenter();
+    onPickLocation({ lat, lng });
+  };
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[1000]">
+      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full" aria-hidden="true">
+        <svg viewBox="0 0 32 40" className="h-10 w-8 drop-shadow-lg">
+          <path d="M16 1C7.7 1 1 7.7 1 16c0 10 15 23 15 23s15-13 15-23C31 7.7 24.3 1 16 1Z" fill="#059669" stroke="white" strokeWidth="2" />
+          <circle cx="16" cy="16" r="5" fill="white" />
+        </svg>
+      </div>
+      <button
+        type="button"
+        onClick={chooseCenter}
+        className="pointer-events-auto absolute bottom-4 left-1/2 -translate-x-1/2 rounded-2xl bg-brand-600 px-5 py-3 text-sm font-bold text-white shadow-xl"
+      >
+        Use this point
+      </button>
+    </div>
+  );
+}
+
 /**
  * OSM map with no API key. Markers are plain divs so the app controls their look,
  * and jobs whose addresses are still masked simply have no pin to plot.
@@ -179,6 +211,7 @@ export default function MapCanvas({
   followLocation = true,
   onLocate,
   onMapDrag,
+  onPickLocation,
 }) {
   const dark = useSystemTheme();
   const points = markers.filter((marker) => Number.isFinite(marker.lat) && Number.isFinite(marker.lng));
@@ -253,6 +286,7 @@ export default function MapCanvas({
           />
         ))}
         {showControls && <MapControls zoom={zoom} location={location} onLocate={onLocate} />}
+        {onPickLocation && <PinPickerControl onPickLocation={onPickLocation} />}
       </MapContainer>
     </div>
   );

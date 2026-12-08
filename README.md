@@ -17,10 +17,10 @@ bids, on each bid. A 12% commission is deducted from the rider's wallet when a d
 - The feed filters by capacity and insulation before distance, so riders only see what they can carry.
 - Route distance and ride time come from OSRM (no key); if it is unreachable the server falls back to
   a scaled straight-line estimate so posting never fails.
-- Active delivery screens draw road geometry and upcoming turn instructions for the client and
-  assigned rider. Set `ORS_API_KEY` to use OpenRouteService's cycling profile; OSRM driving routes
-  remain the no-key fallback. Riders can also open the next stop in Apple Maps on iOS or Google Maps
-  elsewhere. Live GPS sharing is opt-in and updates while enabled.
+- Active delivery screens draw general road geometry and directions for the client and assigned
+  rider. The configured OSRM driving profile is not motorcycle-specific; the UI labels this clearly
+  and offers external navigation. Riders can open the next stop in Apple Maps on iOS, Google Maps,
+  or Waze. Live GPS sharing runs only while a delivery is active and the rider app is open.
 
 ## Stack
 

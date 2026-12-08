@@ -1,7 +1,6 @@
 const geo = require('./geo');
 
 const OSRM = process.env.OSRM_URL || 'https://router.project-osrm.org';
-const ORS_URL = 'https://api.openrouteservice.org/v2/directions/cycling-regular/geojson';
 const cache = new Map();
 const TTL_MS = 10 * 60 * 1000;
 
@@ -65,37 +64,6 @@ const requestOsrmNavigation = async (from, to) => {
   return { distance: route.distance, duration: route.duration, coordinates, steps };
 };
 
-const requestOrsNavigation = async (from, to, apiKey) => {
-  const response = await fetch(ORS_URL, {
-    method: 'POST',
-    headers: { Authorization: apiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ coordinates: [from, to], instructions: true }),
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) throw new Error(`OpenRouteService returned HTTP ${response.status}`);
-  const body = await response.json();
-  const feature = body?.features?.[0];
-  const summary = feature?.properties?.summary;
-  const coordinates = feature?.geometry?.coordinates;
-  if (
-    !Number.isFinite(summary?.distance) ||
-    !Number.isFinite(summary?.duration) ||
-    !Array.isArray(coordinates) ||
-    coordinates.length < 2
-  ) {
-    throw new Error('OpenRouteService returned no usable cycling route');
-  }
-  const steps = (feature.properties.segments || [])
-    .flatMap((segment) => segment.steps || [])
-    .map((step) => ({
-      instruction: String(step.instruction || '').trim(),
-      distanceMeters: step.distance,
-      durationSeconds: step.duration,
-    }))
-    .filter((step) => step.instruction);
-  return { distance: summary.distance, duration: summary.duration, coordinates, steps };
-};
-
 /** Fallback when the routing service is slow or unreachable. */
 const estimate = (from, to) => {
   const straight = geo.haversineKm(from, to);
@@ -137,22 +105,6 @@ const navigationRoute = async (from, to) => {
     return { distanceKm: null, minutes: null, coordinates: [], steps: [], source: 'none' };
   }
 
-  const apiKey = process.env.ORS_API_KEY?.trim();
-  if (apiKey) {
-    try {
-      const route = await requestOrsNavigation(from, to, apiKey);
-      return {
-        distanceKm: Math.round((route.distance / 1000) * 10) / 10,
-        minutes: Math.max(1, Math.round(route.duration / 60)),
-        coordinates: route.coordinates,
-        steps: route.steps,
-        source: 'ors',
-      };
-    } catch (error) {
-      console.warn('OpenRouteService cycling route failed; falling back to OSRM:', error.message);
-    }
-  }
-
   try {
     const route = await requestOsrmNavigation(from, to);
     return {
@@ -163,7 +115,7 @@ const navigationRoute = async (from, to) => {
       source: 'osrm',
     };
   } catch (error) {
-    if (apiKey) console.warn('OSRM route fallback failed:', error.message);
+    console.warn('OSRM road route unavailable; using a distance estimate:', error.message);
     return { ...fallback, coordinates: [], steps: [], source: 'estimate' };
   }
 };

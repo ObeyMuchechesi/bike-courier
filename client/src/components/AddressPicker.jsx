@@ -1,5 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { Modal } from './ui';
+
+const MapCanvas = lazy(() => import('./MapCanvas'));
+const HARARE_CENTER = [-17.8292, 31.0522];
 
 const locationErrorMessage = (code) => {
   if (code === 1) return 'Location permission was denied. Allow it in your browser settings.';
@@ -17,6 +21,8 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [gpsAccuracy, setGpsAccuracy] = useState(null);
+  const [pinPickerOpen, setPinPickerOpen] = useState(false);
   const [error, setError] = useState('');
   const [activeIndex, setActiveIndex] = useState(-1);
   const timer = useRef(null);
@@ -38,6 +44,7 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
   const search = (text) => {
     const requestId = ++searchRequest.current;
     setLocating(false);
+    setGpsAccuracy(null);
     setQuery(text);
     setError('');
     setActiveIndex(-1);
@@ -78,6 +85,7 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
     clearTimeout(timer.current);
     setBusy(false);
     setLocating(false);
+    setGpsAccuracy(null);
     setError('');
     setActiveIndex(-1);
     onChange({ address: result.label, lat: result.lat, lng: result.lng });
@@ -92,6 +100,7 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
     setBusy(false);
     setResults([]);
     setOpen(false);
+    setGpsAccuracy(null);
     if (!navigator.geolocation) {
       setLocating(false);
       setError('This browser cannot share a location.');
@@ -103,6 +112,7 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
       async (position) => {
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
+        const accuracy = Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null;
         let address = '';
         let addressWarning = '';
         try {
@@ -119,7 +129,15 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
         onChange({ address: finalAddress, lat, lng });
         setQuery(finalAddress);
         setOpen(false);
-        setError(addressWarning);
+        setGpsAccuracy(accuracy);
+        setError([
+          accuracy != null && accuracy > 100
+            ? `GPS accuracy is about ±${Math.round(accuracy)} m. Adjust the pin on the map if it looks misplaced.`
+            : '',
+          addressWarning,
+        ]
+          .filter(Boolean)
+          .join(' '));
         setActiveIndex(-1);
         setLocating(false);
       },
@@ -132,20 +150,63 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
     );
   };
 
+  const chooseMapPoint = async ({ lat, lng }) => {
+    const requestId = ++searchRequest.current;
+    setBusy(true);
+    setError('');
+    let address = '';
+    try {
+      const { data } = await api.get('/geo/reverse', { params: { lat, lng } });
+      address = String(data.label || '').trim();
+    } catch {
+      address = '';
+    }
+
+    if (requestId !== searchRequest.current) return;
+    const finalAddress = address || `Map pin near ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    onChange({ address: finalAddress, lat, lng });
+    setQuery(finalAddress);
+    setGpsAccuracy(null);
+    setResults([]);
+    setOpen(false);
+    setBusy(false);
+    setPinPickerOpen(false);
+    setError(address ? '' : 'Map pin saved, but address lookup failed. Check the pin before posting.');
+  };
+
+  const closePinPicker = () => {
+    searchRequest.current += 1;
+    setBusy(false);
+    setPinPickerOpen(false);
+  };
+
   const pinned = value?.lat != null && value?.lng != null;
+  const pinCenter =
+    pinned && Number.isFinite(Number(value.lat)) && Number.isFinite(Number(value.lng))
+      ? [Number(value.lat), Number(value.lng)]
+      : HARARE_CENTER;
 
   return (
     <div className="relative">
       <div className="mb-1.5 flex items-center justify-between gap-3">
         <label className="label mb-0">{label}</label>
-        <button
-          type="button"
-          onClick={useGps}
-          disabled={locating}
-          className="text-xs font-semibold text-emerald-700 hover:underline disabled:opacity-60"
-        >
-          {locating ? 'Locating…' : 'Use my location'}
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={useGps}
+            disabled={locating}
+            className="text-xs font-semibold text-emerald-700 hover:underline disabled:opacity-60"
+          >
+            {locating ? 'Locating…' : 'Use my location'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPinPickerOpen(true)}
+            className="text-xs font-semibold text-emerald-700 hover:underline"
+          >
+            Choose on map
+          </button>
+        </div>
       </div>
 
       <input
@@ -206,6 +267,7 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
         <div className="mt-1.5 text-xs">
           <p className="text-emerald-700">
             Pinned at {Number(value.lat).toFixed(4)}, {Number(value.lng).toFixed(4)}
+            {gpsAccuracy != null ? ` · GPS accuracy ±${Math.round(gpsAccuracy)} m` : ''}
           </p>
           {error && <p role="status" className="mt-1 text-amber-700">{error}</p>}
         </div>
@@ -214,6 +276,31 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
           {error || hint || 'Pick a result so riders get an exact pin.'}
         </p>
       )}
+
+      <Modal
+        open={pinPickerOpen}
+        onClose={closePinPicker}
+        title={`Choose ${label.toLowerCase()} on the map`}
+        description="Tap the map or pan it under the pin, then confirm the location."
+        footer={
+          <button type="button" onClick={closePinPicker} className="btn-ghost w-full">
+            Cancel
+          </button>
+        }
+      >
+        <div className="h-[55dvh] min-h-72 overflow-hidden rounded-2xl">
+          <Suspense fallback={<div className="h-full w-full bg-slate-100" />}>
+            <MapCanvas
+              center={pinCenter}
+              zoom={15}
+              fitBounds={false}
+              followLocation={false}
+              className="h-full w-full"
+              onPickLocation={chooseMapPoint}
+            />
+          </Suspense>
+        </div>
+      </Modal>
     </div>
   );
 }

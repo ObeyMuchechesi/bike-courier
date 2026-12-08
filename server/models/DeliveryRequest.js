@@ -67,7 +67,11 @@ const deliveryRequestSchema = new mongoose.Schema(
     otpAttempts: { type: Number, default: 0 },
     lastRiderLocation: {
       type: new mongoose.Schema(
-        { coordinates: { type: [Number] }, at: Date },
+        {
+          coordinates: { type: [Number] },
+          accuracyMeters: { type: Number, min: 0, max: 100000 },
+          at: Date,
+        },
         { _id: false }
       ),
       default: undefined,
@@ -133,7 +137,9 @@ deliveryRequestSchema.methods.toPublic = function toPublic({ unlocked = false, v
 
   const liveStates = ['assigned', 'picked_up', 'in_transit'];
   const showTracking =
-    this.lastRiderLocation?.coordinates?.length === 2 && (isOwner || isAssigned);
+    liveStates.includes(this.status) &&
+    this.lastRiderLocation?.coordinates?.length === 2 &&
+    (isOwner || isAssigned);
   const coords = this.lastRiderLocation?.coordinates;
 
   return {
@@ -185,7 +191,14 @@ deliveryRequestSchema.methods.toPublic = function toPublic({ unlocked = false, v
     pickupPhoto: this.pickupPhoto || null,
     dropoffPhoto: this.dropoffPhoto || null,
     otp: isOwner && this.otpIssuedAt && liveStates.includes(this.status) ? otpFor(this._id) : null,
-    tracking: showTracking ? { lat: coords[1], lng: coords[0], at: this.lastRiderLocation.at || null } : null,
+    tracking: showTracking
+      ? {
+          lat: coords[1],
+          lng: coords[0],
+          accuracyMeters: this.lastRiderLocation.accuracyMeters ?? null,
+          at: this.lastRiderLocation.at || null,
+        }
+      : null,
     rating: this.rating?.score
       ? { score: this.rating.score, comment: this.rating.comment || '', ratedAt: this.rating.ratedAt }
       : null,
