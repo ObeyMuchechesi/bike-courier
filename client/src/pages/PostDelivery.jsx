@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import AddressPicker from '../components/AddressPicker';
+import FoodOutletSearch from '../components/FoodOutletSearch';
 import { Notice, PageHeader } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
 import { CATEGORY_OPTIONS, duration, km, money } from '../lib/format';
 
 const MapCanvas = lazy(() => import('../components/MapCanvas'));
@@ -26,12 +28,16 @@ export default function PostDelivery() {
     heightCm: '',
     isFragile: false,
     requiresInsulatedBag: false,
-    offeredAmount: '',
-    biddingMinutes: 60,
+    urgency: 'standard',
+    foodOrderMode: 'ready_pickup',
+    foodOutletName: '',
+    foodItems: '',
   });
+  const { user } = useAuth();
   const [pickup, setPickup] = useState(emptyStop);
   const [dropoff, setDropoff] = useState(emptyStop);
   const [quote, setQuote] = useState(null);
+  const [quoteError, setQuoteError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const selectedCategory = CATEGORY_OPTIONS.find((category) => category.id === form.parcelCategory);
@@ -67,25 +73,25 @@ export default function PostDelivery() {
           dropoffLat: dropoff.lat,
           dropoffLng: dropoff.lng,
           category: form.parcelCategory,
+          urgency: form.urgency,
         },
       })
-      .then(({ data }) => !cancelled && setQuote(data))
-      .catch(() => !cancelled && setQuote(null));
+      .then(({ data }) => {
+        if (cancelled) return;
+        setQuote(data);
+        setQuoteError('');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setQuote(null);
+        setQuoteError(errorMessage(err, 'Could not calculate the starting fare.'));
+      });
     return () => {
       cancelled = true;
     };
-  }, [pickup.lat, pickup.lng, dropoff.lat, dropoff.lng, form.parcelCategory]);
+  }, [pickup.lat, pickup.lng, dropoff.lat, dropoff.lng, form.parcelCategory, form.urgency]);
 
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
-
-  const nudgeBudget = (delta) => {
-    const base =
-      form.offeredAmount === ''
-        ? Number(quote?.suggested?.recommended ?? 5)
-        : Number(form.offeredAmount) || 0;
-    const next = Math.min(100, Math.max(0.5, Math.round((base + delta) * 100) / 100));
-    set({ offeredAmount: String(next) });
-  };
 
   const submit = async (event) => {
     event.preventDefault();
@@ -107,6 +113,14 @@ export default function PostDelivery() {
       setError(`Bikes carry up to ${MAX_WEIGHT_KG} kg. Split the load or use a van.`);
       return;
     }
+    if (form.parcelCategory === 'food' && form.foodOutletName.trim().length < 2) {
+      setError('Choose an outlet from the nearby search or enter its name manually.');
+      return;
+    }
+    if (form.parcelCategory === 'food' && form.foodOrderMode === 'rider_purchase' && form.foodItems.trim().length < 2) {
+      setError('List the food items the rider should buy.');
+      return;
+    }
 
     setBusy(true);
     try {
@@ -123,12 +137,14 @@ export default function PostDelivery() {
         title: form.title,
         description: form.description,
         parcelCategory: form.parcelCategory,
+        urgency: form.urgency,
+        foodOrderMode: form.foodOrderMode,
+        foodOutletName: form.foodOutletName,
+        foodItems: form.foodItems,
         weightKg: Number(form.weightKg),
         dimensions,
         isFragile: form.isFragile,
         requiresInsulatedBag: form.requiresInsulatedBag,
-        offeredAmount: form.offeredAmount === '' ? undefined : Number(form.offeredAmount),
-        biddingMinutes: Number(form.biddingMinutes),
         pickup: { address: pickup.address, coordinates: { lat: pickup.lat, lng: pickup.lng } },
         dropoff: { address: dropoff.address, coordinates: { lat: dropoff.lat, lng: dropoff.lng } },
       });
@@ -145,7 +161,7 @@ export default function PostDelivery() {
       <PageHeader
         eyebrow="🏍️ Motorbike courier"
         title={`Plan your ${selectedCategory?.label.toLowerCase() || 'delivery'}`}
-        description="Set pickup and drop-off, add any handling details, then compare bids from nearby motorbike riders."
+        description="Set your route and urgency. The starting fare is calculated automatically; compare offers from nearby riders."
       />
 
       <form onSubmit={submit} className="space-y-5">
@@ -187,6 +203,75 @@ export default function PostDelivery() {
               })}
             </div>
           </div>
+
+          {form.parcelCategory === 'food' && (
+            <div className="space-y-4 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4">
+              <div>
+                <span className="label">Food request</span>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {[
+                    ['ready_pickup', 'Collect a ready order'],
+                    ['rider_purchase', 'Rider buys the items'],
+                  ].map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => set({ foodOrderMode: mode })}
+                      aria-pressed={form.foodOrderMode === mode}
+                      className={`rounded-xl px-3 py-3 text-left text-sm font-semibold ring-1 ${
+                        form.foodOrderMode === mode
+                          ? 'bg-white text-emerald-800 ring-emerald-500'
+                          : 'bg-white/60 text-slate-700 ring-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <FoodOutletSearch
+                location={user?.location}
+                onSelect={(outlet) => {
+                  set({ foodOutletName: outlet.name });
+                  setPickup({ address: outlet.address || outlet.name, lat: outlet.lat, lng: outlet.lng });
+                }}
+              />
+              <div>
+                <label className="label" htmlFor="food-outlet-name">Outlet or branch name</label>
+                <input
+                  id="food-outlet-name"
+                  value={form.foodOutletName}
+                  onChange={(event) => set({ foodOutletName: event.target.value })}
+                  className="input"
+                  placeholder="e.g. restaurant and branch"
+                  maxLength={120}
+                  required
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="food-items">
+                  {form.foodOrderMode === 'rider_purchase' ? 'Items for the rider to buy' : 'Order details (optional)'}
+                </label>
+                <textarea
+                  id="food-items"
+                  rows="3"
+                  value={form.foodItems}
+                  onChange={(event) => set({ foodItems: event.target.value })}
+                  className="input resize-none"
+                  placeholder="List meals, quantities, and any special instructions"
+                  maxLength={1000}
+                  required={form.foodOrderMode === 'rider_purchase'}
+                />
+              </div>
+              <Notice tone="info">
+                Food costs are paid to the outlet directly, outside BikeCourier. Arrange payment with the outlet
+                and rider; only the delivery fare is handled here.
+              </Notice>
+              <p className="text-xs font-medium text-emerald-800">
+                Food requests are matched only with riders who have an insulated box. You choose from their offers.
+              </p>
+            </div>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -274,7 +359,7 @@ export default function PostDelivery() {
         <div className="card space-y-6 p-6">
           <h2 className="text-base font-bold text-slate-900">Route</h2>
           <AddressPicker
-            label="Pickup"
+            label={form.parcelCategory === 'food' ? 'Outlet pickup address' : 'Pickup'}
             value={pickup}
             onChange={setPickup}
             placeholder="Search the pickup address"
@@ -305,97 +390,33 @@ export default function PostDelivery() {
               <p className="font-semibold text-slate-900">
                 {km(quote.distanceKm)} · about {duration(quote.minutes)}
               </p>
+              <p className="mt-1 font-bold text-emerald-800">Starting fare: {money(quote.startingFare)}</p>
               <p className="mt-1 text-xs text-slate-500">
-                Suggested budget {money(quote.suggested.min)} – {money(quote.suggested.max)}
-                {quote.source === 'estimate' ? ' (estimated route)' : ''}
+                Base {money(quote.baseFare)} · {form.urgency} surcharge {quote.surchargePercent}%
+                {quote.source === 'estimate' ? ' · distance is estimated' : ''}
               </p>
-              <button
-                type="button"
-                onClick={() => set({ offeredAmount: String(quote.suggested.recommended) })}
-                className="mt-2 text-xs font-semibold text-emerald-700 hover:underline"
-              >
-                Use {money(quote.suggested.recommended)}
-              </button>
             </div>
           )}
-          <Notice tone="info">
-            Riders see the area, weight and distance for free. They spend {money(0.25)} to reveal the
-            exact addresses and your phone number.
-          </Notice>
+          {quoteError && <Notice tone="warning">{quoteError}</Notice>}
         </div>
 
         <div className="card space-y-4 p-6">
-          <h2 className="text-base font-bold text-slate-900">Pricing & timing</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <span className="label">Your budget (optional)</span>
-              <div className="rounded-3xl bg-slate-100 p-3 text-center">
-                <div className="flex items-center justify-center gap-4">
-                  <button
-                    type="button"
-                    onClick={() => nudgeBudget(-0.5)}
-                    className="grid h-11 w-11 place-items-center rounded-full bg-white text-xl font-bold text-slate-900 shadow-card transition active:scale-95"
-                    aria-label="Lower budget"
-                  >
-                    −
-                  </button>
-                  <div className="min-w-[5.5rem]">
-                    <p className="text-2xl font-extrabold tracking-tight text-slate-900">
-                      {form.offeredAmount === '' ? 'Open' : money(Number(form.offeredAmount) || 0)}
-                    </p>
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                      {form.offeredAmount === '' ? 'riders pitch' : 'USD'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => nudgeBudget(0.5)}
-                    className="grid h-11 w-11 place-items-center rounded-full bg-white text-xl font-bold text-slate-900 shadow-card transition active:scale-95"
-                    aria-label="Raise budget"
-                  >
-                    +
-                  </button>
-                </div>
-                <div className="mt-2 flex items-center justify-center gap-3">
-                  {quote && (
-                    <button
-                      type="button"
-                      onClick={() => set({ offeredAmount: String(quote.suggested.recommended) })}
-                      className="text-[11px] font-semibold text-brand-700 hover:underline"
-                    >
-                      Suggested {money(quote.suggested.recommended)}
-                    </button>
-                  )}
-                  {form.offeredAmount !== '' && (
-                    <button
-                      type="button"
-                      onClick={() => set({ offeredAmount: '' })}
-                      className="text-[11px] font-semibold text-slate-500 hover:underline"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              </div>
-              <p className="mt-1 text-xs text-slate-500">Leave it open to let riders pitch freely.</p>
-            </div>
-            <div>
-              <label className="label" htmlFor="window">
-                Bidding window
-              </label>
-              <select
-                id="window"
-                value={form.biddingMinutes}
-                onChange={(event) => set({ biddingMinutes: event.target.value })}
-                className="input"
-              >
-                <option value={30}>30 minutes</option>
-                <option value={60}>1 hour</option>
-                <option value={120}>2 hours</option>
-                <option value={240}>4 hours</option>
-                <option value={720}>12 hours</option>
-              </select>
-            </div>
+          <h2 className="text-base font-bold text-slate-900">Price and urgency</h2>
+          <div>
+            <label className="label" htmlFor="urgency">How urgent is this delivery?</label>
+            <select
+              id="urgency"
+              value={form.urgency}
+              onChange={(event) => set({ urgency: event.target.value })}
+              className="input"
+            >
+              <option value="standard">Standard · no surcharge</option>
+              <option value="urgent">Urgent · 25% surcharge</option>
+              <option value="express">Express · 50% surcharge</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-500">
+              Riders send offers around the calculated starting fare. You choose the rider and final price.
+            </p>
           </div>
         </div>
 

@@ -5,7 +5,7 @@ import { money } from '../lib/format';
 const steps = [
   {
     title: 'Post the delivery',
-    body: 'Pin the pickup and dropoff, describe the parcel and set a budget. Posting is free.',
+    body: 'Pin the pickup and dropoff, describe the parcel and see the calculated starting fare.',
   },
   {
     title: 'Riders bid',
@@ -20,7 +20,6 @@ const steps = [
 export default function Landing() {
   const { user, fees } = useAuth();
   const bidFee = fees?.bid ?? 0.05;
-  const unlockFee = fees?.unlock ?? 0.25;
   const freeBids = fees?.freeBids ?? 20;
   const commission = Math.round((fees?.commissionRate ?? 0.12) * 100);
 
@@ -44,8 +43,8 @@ export default function Landing() {
             Your parcel. Riders bid. You choose.
           </h1>
           <p className="mt-5 max-w-xl text-lg text-emerald-50/90">
-            BikeCourier turns every delivery into a small marketplace. Post it free, collect offers
-            from riders near the pickup, and pay only the price you accept.
+            BikeCourier connects deliveries with nearby motorbike couriers. Compare rider offers against
+            a distance-based starting fare and choose the one that works for you.
           </p>
 
           <div className="mt-8 flex flex-wrap gap-3">
@@ -71,10 +70,6 @@ export default function Landing() {
             <div>
               <dt className="text-xs uppercase tracking-wide text-emerald-200">Bids</dt>
               <dd className="mt-1 text-lg font-semibold">First {freeBids} free</dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-emerald-200">Address unlock</dt>
-              <dd className="mt-1 text-lg font-semibold">{money(unlockFee)}</dd>
             </div>
           </dl>
         </div>
@@ -106,21 +101,15 @@ export default function Landing() {
         </figure>
 
         <div className="space-y-4">
-          <h2 className="text-3xl font-bold tracking-tight text-slate-900">
-            A wallet built for riders, not subscriptions
-          </h2>
+          <h2 className="text-3xl font-bold tracking-tight text-slate-900">Clear costs for riders</h2>
           <p className="text-slate-600">
-            Riders top up once and spend credit only when they act: a small fee to reveal an exact
-            address, and a small fee to place a bid. No bid means no charge. Clients never pay to post.
+            Riders use prepaid wallet credit for marketplace activity. There are no subscriptions, and
+            commission is charged only when a delivery is completed.
           </p>
           <div className="card divide-y divide-slate-100">
             <div className="flex items-center justify-between p-4">
               <span className="text-sm text-slate-600">Post a delivery</span>
               <span className="text-sm font-semibold text-emerald-700">Free</span>
-            </div>
-            <div className="flex items-center justify-between p-4">
-              <span className="text-sm text-slate-600">Reveal full pickup &amp; dropoff</span>
-              <span className="text-sm font-semibold text-slate-900">{money(unlockFee)}</span>
             </div>
             <div className="flex items-center justify-between p-4">
               <span className="text-sm text-slate-600">Place a bid</span>
@@ -163,7 +152,6 @@ export default function Landing() {
           <h3 className="mt-4 text-2xl font-bold text-slate-900">Bid only on jobs you want</h3>
           <ul className="mt-4 space-y-2 text-sm text-slate-600">
             <li>• See live jobs around your current location.</li>
-            <li>• Spend a small unlock fee to see exact addresses once.</li>
             <li>• Place a bid with your price and message — no calls first.</li>
           </ul>
           <Link to="/register?role=rider" className="btn-dark mt-6">

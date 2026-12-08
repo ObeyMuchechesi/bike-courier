@@ -8,7 +8,6 @@ import {
   relativeTime,
   statusLabel,
   statusTone,
-  timeLeft,
 } from '../lib/format';
 import { Badge } from './ui';
 
@@ -55,7 +54,7 @@ export default function DeliveryCard({ job, onBid, compact = false, to, actionLa
   const pickup = job.pickup?.address || job.pickup?.area || 'Pickup';
   const dropoff = job.dropoff?.address || job.dropoff?.area || 'Dropoff';
   const canBid = job.status === 'bidding' && !job.myBid;
-  const price = job.finalAmount ?? job.offeredAmount;
+  const price = job.finalAmount ?? job.startingFare ?? job.offeredAmount;
 
   return (
     <article className={`group rounded-3xl p-4 shadow-card ring-1 transition hover:shadow-float ${
@@ -79,7 +78,7 @@ export default function DeliveryCard({ job, onBid, compact = false, to, actionLa
             <>
               <p className={`text-xl font-extrabold tracking-tight ${dark ? 'text-white' : 'text-ink-900'}`}>{money(price)}</p>
               <p className={`text-[10px] uppercase tracking-wide ${dark ? 'text-gray-400' : 'text-ink-400'}`}>
-                {job.finalAmount ? 'agreed' : 'budget'}
+                {job.finalAmount ? 'agreed' : 'starting fare'}
               </p>
             </>
           ) : (
@@ -104,9 +103,6 @@ export default function DeliveryCard({ job, onBid, compact = false, to, actionLa
       {!compact && (
         <div className={`mt-3 flex items-center gap-3 text-[11px] ${dark ? 'text-gray-400' : 'text-ink-500'}`}>
           <span>{job.bidCount} {job.bidCount === 1 ? 'bid' : 'bids'}</span>
-          {job.status === 'bidding' && (
-            <span className={`font-semibold ${dark ? 'text-brand-200' : 'text-brand-700'}`}>{timeLeft(job.biddingEndsAt)}</span>
-          )}
           {job.createdAt && <span>· posted {relativeTime(job.createdAt)}</span>}
         </div>
       )}
@@ -121,15 +117,26 @@ export default function DeliveryCard({ job, onBid, compact = false, to, actionLa
           {actionLabel}
         </Link>
         {job.myBid ? (
-          <span
-            className={`flex-1 rounded-2xl px-3 py-2.5 text-center text-xs font-semibold ${
-              toneClasses[
-                job.myBid.status === 'accepted' ? 'emerald' : job.myBid.status === 'pending' ? 'indigo' : 'slate'
-              ]
-            }`}
-          >
-            {money(job.myBid.amount)} · {bidStatusLabel[job.myBid.status]}
-          </span>
+          <div className="flex flex-1 items-center gap-2">
+            <span
+              className={`flex-1 rounded-2xl px-3 py-2.5 text-center text-xs font-semibold ${
+                toneClasses[
+                  job.myBid.status === 'accepted' ? 'emerald' : job.myBid.status === 'pending' ? 'indigo' : 'slate'
+                ]
+              }`}
+            >
+              {money(job.myBid.amount)} · {bidStatusLabel[job.myBid.status]}
+            </span>
+            {job.status === 'bidding' && job.myBid.status === 'pending' && onBid && (
+              <button
+                type="button"
+                onClick={() => onBid(job)}
+                className="rounded-2xl bg-brand-600 px-3 py-2.5 text-xs font-semibold text-white"
+              >
+                Update
+              </button>
+            )}
+          </div>
         ) : (
           canBid &&
           onBid && (

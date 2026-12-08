@@ -12,7 +12,6 @@ export default function RiderOrderDetail() {
   const { fees, user, wallet, setWallet } = useAuth();
   const [delivery, setDelivery] = useState(null);
   const [myBid, setMyBid] = useState(null);
-  const [guideFare, setGuideFare] = useState(null);
   const [bidAmount, setBidAmount] = useState('');
   const [bidOpen, setBidOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -31,8 +30,7 @@ export default function RiderOrderDetail() {
         if (!active) return;
         setDelivery(data.delivery);
         setMyBid(data.myBid || null);
-        setGuideFare(data.riderGuideFare);
-        setBidAmount(String(data.delivery.offeredAmount ?? data.riderGuideFare ?? ''));
+        setBidAmount(String(data.delivery.startingFare ?? data.delivery.offeredAmount ?? ''));
         setError('');
       } catch (err) {
         if (active) setError(errorMessage(err, 'Could not load this job.'));
@@ -75,9 +73,9 @@ export default function RiderOrderDetail() {
   const freeBids = fees?.freeBids ?? 20;
   const freeBidsLeft = Math.max(0, freeBids - (user.totalBids || 0));
   const bidFee = fees?.bid ?? 0.05;
-  const needsBidTopUp = freeBidsLeft === 0 && wallet.balance < bidFee;
-  const belowGuide = delivery.offeredAmount != null && guideFare != null &&
-    Number(delivery.offeredAmount) < Number(guideFare);
+  const startingFare = delivery.startingFare ?? delivery.offeredAmount;
+  const needsBidTopUp = !myBid && freeBidsLeft === 0 && wallet.balance < bidFee;
+  const canReviseOffer = delivery.status === 'bidding' && myBid?.status === 'pending';
 
   const adjustBid = (change) => {
     setBidAmount((value) => {
@@ -163,6 +161,21 @@ export default function RiderOrderDetail() {
             )}
           </div>
 
+          {delivery.parcelCategory === 'food' && (
+            <div className="mt-4 rounded-2xl bg-amber-50 p-4 text-sm">
+              <p className="font-semibold text-amber-950">
+                {delivery.foodOrderMode === 'rider_purchase' ? 'Buy food at the outlet' : 'Collect the ready food order'}
+              </p>
+              <p className="mt-1 text-amber-900">
+                Outlet: {delivery.foodOutletName || (delivery.unlocked ? 'Not specified' : 'Unlock to see outlet')}
+              </p>
+              {delivery.foodItems && <p className="mt-2 whitespace-pre-wrap text-amber-900">{delivery.foodItems}</p>}
+              <p className="mt-2 text-xs text-amber-800">
+                Food costs are paid to the outlet directly, outside BikeCourier.
+              </p>
+            </div>
+          )}
+
           {!delivery.unlocked && (
             <button
               type="button"
@@ -176,25 +189,13 @@ export default function RiderOrderDetail() {
         </section>
 
         <section className="rounded-3xl bg-white p-5 shadow-card">
-          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-500">Client's offer</p>
-          {delivery.offeredAmount == null ? (
-            <p className="mt-2 text-xl font-bold text-ink-900">No price offered</p>
-          ) : (
-            <div className="mt-1 flex items-end justify-between gap-3">
-              <p className="text-3xl font-extrabold tracking-tight text-ink-900">{money(delivery.offeredAmount)}</p>
-              {belowGuide && (
-                <span className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700">
-                  Below typical rate
-                </span>
-              )}
-            </div>
-          )}
-          {guideFare != null && (
-            <p className="mt-2 text-xs leading-relaxed text-ink-500">
-              Zimbabwe fare guide: about {money(guideFare)} for this distance ($2 base + $0.50/km).
-              This is guidance only; you choose your bid.
-            </p>
-          )}
+          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-500">Starting fare</p>
+          <p className="mt-1 text-3xl font-extrabold tracking-tight text-ink-900">
+            {startingFare == null ? '—' : money(startingFare)}
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-ink-500">
+            You may offer less or more. The client chooses which rider to accept.
+          </p>
         </section>
 
         {myBid ? (
@@ -208,6 +209,15 @@ export default function RiderOrderDetail() {
                 {myBid.status}
               </span>
             </div>
+            {canReviseOffer && (
+              <button
+                type="button"
+                onClick={() => openBid(myBid.amount)}
+                className="btn-primary mt-4 w-full"
+              >
+                Update your offer
+              </button>
+            )}
           </section>
         ) : delivery.status === 'bidding' ? (
           <section className="rounded-3xl bg-white p-5 shadow-card">
@@ -267,25 +277,25 @@ export default function RiderOrderDetail() {
         )}
       </main>
 
-      {!myBid && delivery.status === 'bidding' && (
+      {delivery.status === 'bidding' && (!myBid || canReviseOffer) && (
         <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-ink-100 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur">
-          <div className={`mx-auto grid max-w-xl gap-3 ${delivery.offeredAmount != null ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
-            {delivery.offeredAmount != null && (
+          <div className={`mx-auto grid max-w-xl gap-3 ${startingFare != null && !myBid ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
+            {!myBid && startingFare != null && (
               <button
                 type="button"
-                onClick={() => openBid(delivery.offeredAmount)}
+                onClick={() => openBid(startingFare)}
                 className="min-h-14 rounded-2xl border-2 border-brand-600 bg-brand-50 px-4 py-4 text-sm font-bold text-brand-700 active:scale-[.98]"
               >
-                Bid {money(delivery.offeredAmount)}
+                Offer starting fare · {money(startingFare)}
               </button>
             )}
             <button
               type="button"
-              onClick={() => openBid()}
+              onClick={() => openBid(myBid?.amount ?? bidAmount)}
               disabled={!Number.isFinite(Number(bidAmount)) || Number(bidAmount) <= 0}
               className="min-h-14 rounded-2xl bg-brand-600 px-4 py-4 text-sm font-bold text-white active:scale-[.98] disabled:opacity-50"
             >
-              Send bid
+              {myBid ? 'Update your offer' : 'Send offer'}
             </button>
           </div>
         </footer>
@@ -294,6 +304,7 @@ export default function RiderOrderDetail() {
       <BidModal
         job={delivery}
         initialAmount={bidAmount}
+        existingBid={myBid}
         open={bidOpen}
         onClose={() => setBidOpen(false)}
         onDone={(bid) => {

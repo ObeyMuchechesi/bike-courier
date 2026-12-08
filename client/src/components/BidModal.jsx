@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { duration, money } from '../lib/format';
 import { Modal, Notice } from './ui';
 
-export default function BidModal({ job, open, onClose, onDone, initialAmount }) {
+export default function BidModal({ job, open, onClose, onDone, initialAmount, existingBid = null }) {
   const { fees, user, wallet, setWallet, refresh } = useAuth();
   const [amount, setAmount] = useState('');
   const [eta, setEta] = useState('');
@@ -17,18 +17,22 @@ export default function BidModal({ job, open, onClose, onDone, initialAmount }) 
   const freeLeft = Math.max(0, freeBids - (user?.totalBids || 0));
   const free = freeLeft > 0;
   const bidFee = free ? 0 : fees?.bid ?? 0.05;
+  const revising = existingBid?.status === 'pending';
 
   useEffect(() => {
     if (!open || !job) return;
-    const suggested = initialAmount ?? (job.offeredAmount
-      ? Number(job.offeredAmount)
-      : Math.max(1, Math.round(((job.distanceKm || 3) * 0.75 + 1) * 100) / 100));
+    const suggested =
+      initialAmount ??
+      existingBid?.amount ??
+      job.startingFare ??
+      job.offeredAmount ??
+      Math.max(1, Math.round(((job.distanceKm || 3) * 0.75 + 1) * 100) / 100);
     setAmount(String(suggested));
     setEta(job.estimatedMinutes ? String(job.estimatedMinutes) : '');
     setMessage('');
     setError('');
     setNeedsTopUp(false);
-  }, [open, job, initialAmount]);
+  }, [open, job, initialAmount, existingBid]);
 
   if (!open || !job) return null;
 
@@ -38,11 +42,17 @@ export default function BidModal({ job, open, onClose, onDone, initialAmount }) 
     setError('');
     setNeedsTopUp(false);
     try {
-      const { data } = await api.post(`/deliveries/${job._id}/bids`, {
-        amount: Number(amount),
-        etaMinutes: eta === '' ? undefined : Number(eta),
-        message,
-      });
+      const { data } = await (revising
+        ? api.put(`/deliveries/${job._id}/bids/${existingBid._id}`, {
+            amount: Number(amount),
+            etaMinutes: eta === '' ? undefined : Number(eta),
+            message,
+          })
+        : api.post(`/deliveries/${job._id}/bids`, {
+            amount: Number(amount),
+            etaMinutes: eta === '' ? undefined : Number(eta),
+            message,
+          }));
       if (data.wallet) setWallet(data.wallet);
       await refresh();
       onDone?.(data.bid, data.charging);
@@ -59,7 +69,7 @@ export default function BidModal({ job, open, onClose, onDone, initialAmount }) 
     <Modal
       open={open}
       onClose={onClose}
-      title={`Bid on “${job.title}”`}
+      title={`${revising ? 'Update offer for' : 'Bid on'} “${job.title}”`}
       description={`${job.distanceKm ? `${job.distanceKm} km` : 'Distance unknown'}${job.estimatedMinutes ? ` · ${duration(job.estimatedMinutes)}` : ''} · ${job.bidCount} ${job.bidCount === 1 ? 'bid' : 'bids'} so far`}
     >
       <form onSubmit={submit} className="space-y-4">
@@ -96,10 +106,12 @@ export default function BidModal({ job, open, onClose, onDone, initialAmount }) 
             />
           </div>
         </div>
-        {job.offeredAmount ? (
-          <p className="text-xs text-slate-500">Client budget: {money(job.offeredAmount)}</p>
+        {(job.startingFare ?? job.offeredAmount) != null ? (
+          <p className="text-xs text-slate-500">
+            Starting fare: {money(job.startingFare ?? job.offeredAmount)} · You can offer less or more.
+          </p>
         ) : (
-          <p className="text-xs text-slate-500">Pitch a fair price — the client compares all bids.</p>
+          <p className="text-xs text-slate-500">Pitch a fair price — the client compares all offers.</p>
         )}
 
         <div>
@@ -130,14 +142,18 @@ export default function BidModal({ job, open, onClose, onDone, initialAmount }) 
 
         <div className="rounded-xl bg-slate-50 p-4 text-sm">
           <div className="flex items-center justify-between">
-            <span className="text-slate-600">Bid fee (charged once)</span>
+            <span className="text-slate-600">{revising ? 'Offer revision' : 'Bid fee (charged once)'}</span>
             <span className={`font-semibold ${free ? 'text-emerald-700' : 'text-slate-900'}`}>
-              {free ? `Free · ${freeLeft} of ${freeBids} onboarding bids left` : money(bidFee)}
+              {revising ? 'No extra fee' : free ? `Free · ${freeLeft} of ${freeBids} onboarding bids left` : money(bidFee)}
             </span>
           </div>
           <div className="mt-1.5 flex items-center justify-between">
             <span className="text-slate-600">Wallet balance</span>
-            <span className={`font-semibold ${wallet.balance < bidFee ? 'text-rose-600' : 'text-emerald-700'}`}>
+            <span
+              className={`font-semibold ${
+                !revising && wallet.balance < bidFee ? 'text-rose-600' : 'text-emerald-700'
+              }`}
+            >
               {money(wallet.balance, wallet.currency)}
             </span>
           </div>
@@ -148,7 +164,15 @@ export default function BidModal({ job, open, onClose, onDone, initialAmount }) 
         </div>
 
         <button type="submit" disabled={busy} className="btn-primary w-full">
-          {busy ? 'Placing bid…' : free ? 'Place bid · no fee' : `Place bid · pay ${money(bidFee)} fee`}
+          {busy
+            ? revising
+              ? 'Updating offer…'
+              : 'Placing bid…'
+            : revising
+              ? 'Update offer'
+              : free
+                ? 'Place bid · no fee'
+                : `Place bid · pay ${money(bidFee)} fee`}
         </button>
       </form>
     </Modal>

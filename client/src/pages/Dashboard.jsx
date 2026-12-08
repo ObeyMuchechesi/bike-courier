@@ -9,7 +9,7 @@ import RiderCapability from '../components/RiderCapability';
 import WalletCard from '../components/WalletCard';
 import { Badge, EmptyState, Loader, Notice, PageHeader, StatCard } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
-import { bidStatusLabel, date, money, statusLabel, statusTone, timeLeft } from '../lib/format';
+import { bidStatusLabel, date, money, statusLabel, statusTone } from '../lib/format';
 
 function RiderWalletCard() {
   return <WalletCard className="h-full" />;
@@ -282,9 +282,6 @@ export default function Dashboard() {
                       <Link to={`/deliveries/${job._id}`} className="font-medium text-slate-900 hover:underline">
                         {job.title}
                       </Link>
-                      {job.status === 'bidding' && (
-                        <p className="text-xs text-emerald-700">{timeLeft(job.biddingEndsAt)}</p>
-                      )}
                     </td>
                     <td className="px-4 py-3 font-semibold text-slate-900">{money(job.myBid.amount)}</td>
                     <td className="px-4 py-3">
@@ -313,6 +310,7 @@ export default function Dashboard() {
         job={bidJob}
         open={Boolean(bidJob)}
         onClose={() => setBidJob(null)}
+        existingBid={bidJob?.myBid}
         onDone={() => load()}
       />
     </div>

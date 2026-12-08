@@ -5,6 +5,7 @@ const Wallet = require('../models/Wallet');
 const WalletTransaction = require('../models/WalletTransaction');
 const Bid = require('../models/Bid');
 const wallet = require('../services/wallet');
+const marketplacePricing = require('../services/marketplacePricing');
 const { auth } = require('../middleware/auth');
 const { toAmount } = require('../services/money');
 
@@ -18,7 +19,7 @@ router.get('/stats', async (req, res, next) => {
       User.countDocuments({ role: 'client' }),
       User.countDocuments({ role: 'rider' }),
       DeliveryRequest.countDocuments({}),
-      DeliveryRequest.countDocuments({ status: 'bidding', biddingEndsAt: { $gt: new Date() } }),
+      DeliveryRequest.countDocuments({ status: 'bidding' }),
       Bid.countDocuments({}),
       WalletTransaction.aggregate([
         { $match: { type: { $in: ['bid_fee', 'unlock_fee', 'commission'] } } },
@@ -36,6 +37,22 @@ router.get('/stats', async (req, res, next) => {
       feeRevenue: Math.round((feeRows[0]?.total || 0) * 100) / 100,
       walletFloat: Math.round((wallets[0]?.total || 0) * 100) / 100,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/pricing', async (req, res, next) => {
+  try {
+    res.json({ pricing: await marketplacePricing.getPricing() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/pricing', async (req, res, next) => {
+  try {
+    res.json({ pricing: await marketplacePricing.updatePricing(req.body) });
   } catch (err) {
     next(err);
   }

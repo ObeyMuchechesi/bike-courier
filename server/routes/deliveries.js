@@ -8,7 +8,8 @@ const wallet = require('../services/wallet');
 const geo = require('../services/geo');
 const routing = require('../services/routing');
 const otp = require('../services/otp');
-const { CATEGORIES, suggestedFare, riderGuideFare } = require('../services/pricing');
+const { CATEGORIES, calculateFare } = require('../services/pricing');
+const marketplacePricing = require('../services/marketplacePricing');
 const { fees } = require('../config/fees');
 const { auth } = require('../middleware/auth');
 const { toAmount, round2 } = require('../services/money');
@@ -20,6 +21,7 @@ const MAX_PHOTO_BYTES = 400 * 1024;
 const MAX_LIVE_LOCATION_AGE_MS = 2 * 60 * 1000;
 const RETURN_TRIP_KM = 3;
 const BID_SLIDE_SECONDS = 30;
+const URGENCY_LEVELS = ['standard', 'urgent', 'express'];
 
 const fail = (status, code, message) => {
   const error = new Error(message);
@@ -90,20 +92,27 @@ const unlockedFor = async (riderId, deliveryIds) => {
   return new Set(rows.map((row) => String(row.deliveryRequest)));
 };
 
-// Suggested budget for a route, before posting.
+// Distance-based starting fare quote, before posting.
 router.get('/quote', auth('client'), async (req, res, next) => {
   try {
     const from = parsePoint({ lat: req.query.pickupLat, lng: req.query.pickupLng });
     const to = parsePoint({ lat: req.query.dropoffLat, lng: req.query.dropoffLng });
     if (!from || !to) throw fail(400, 'BAD_COORDINATES', 'Pick both addresses before asking for a quote.');
     const category = CATEGORIES.includes(String(req.query.category)) ? String(req.query.category) : 'small_parcel';
+    const urgency = String(req.query.urgency || 'standard');
+    if (!URGENCY_LEVELS.includes(urgency)) {
+      throw fail(400, 'BAD_URGENCY', 'Choose a valid delivery urgency.');
+    }
     const route = await routing.route(from, to);
+    const pricing = await marketplacePricing.getPricing();
+    const fare = calculateFare(route.distanceKm, urgency, pricing);
     res.json({
       category,
+      urgency,
       distanceKm: route.distanceKm,
       minutes: route.minutes,
       source: route.source,
-      suggested: suggestedFare(route.distanceKm, category),
+      ...fare,
     });
   } catch (err) {
     next(err);
@@ -113,9 +122,21 @@ router.get('/quote', auth('client'), async (req, res, next) => {
 // Post a delivery (clients).
 router.post('/', auth('client'), async (req, res, next) => {
   try {
-    const { title, description, parcelCategory, weightKg, dimensions, isFragile, requiresInsulatedBag } =
+    const {
+      title,
+      description,
+      parcelCategory,
+      weightKg,
+      dimensions,
+      isFragile,
+      requiresInsulatedBag,
+      urgency,
+      foodOrderMode,
+      foodOutletName,
+      foodItems,
+    } =
       req.body || {};
-    const { pickup, dropoff, offeredAmount, biddingMinutes } = req.body || {};
+    const { pickup, dropoff } = req.body || {};
 
     const cleanTitle = String(title || '').trim();
     if (cleanTitle.length < 3) throw fail(400, 'BAD_TITLE', 'Give the delivery a short title.');
@@ -123,6 +144,10 @@ router.post('/', auth('client'), async (req, res, next) => {
     const category = String(parcelCategory || '');
     if (!CATEGORIES.includes(category)) {
       throw fail(400, 'BAD_CATEGORY', 'Choose what you are sending.');
+    }
+    const urgencyLevel = String(urgency || 'standard');
+    if (!URGENCY_LEVELS.includes(urgencyLevel)) {
+      throw fail(400, 'BAD_URGENCY', 'Choose a valid delivery urgency.');
     }
 
     const weight = Number(weightKg);
@@ -136,19 +161,34 @@ router.post('/', auth('client'), async (req, res, next) => {
     const from = parseStop(pickup, 'pickup');
     const to = parseStop(dropoff, 'dropoff');
     const dims = parseDimensions(dimensions);
+    const outletName = String(foodOutletName || '').trim();
+    const items = String(foodItems || '').trim();
+    const orderMode = String(foodOrderMode || 'ready_pickup');
+    if (category === 'food') {
+      if (!['ready_pickup', 'rider_purchase'].includes(orderMode)) {
+        throw fail(400, 'BAD_FOOD_ORDER_MODE', 'Choose a valid food order type.');
+      }
+      if (outletName.length < 2) throw fail(400, 'FOOD_OUTLET_REQUIRED', 'Choose or enter a food outlet.');
+      if (orderMode === 'rider_purchase' && items.length < 2) {
+        throw fail(400, 'FOOD_ITEMS_REQUIRED', 'List the food items the rider should buy.');
+      }
+    }
     const insulated = Boolean(requiresInsulatedBag) || category === 'food';
-    const window = Math.min(
-      24 * 60,
-      Math.max(5, Number(biddingMinutes) || fees().biddingWindowMinutes)
-    );
 
     const route = await routing.route(from.coordinates, to.coordinates);
+    const pricing = await marketplacePricing.getPricing();
+    const fare = calculateFare(route.distanceKm, urgencyLevel, pricing);
 
     const delivery = await DeliveryRequest.create({
       client: req.user._id,
       title: cleanTitle,
       description: String(description || '').trim().slice(0, 1000),
       parcelCategory: category,
+      urgency: urgencyLevel,
+      startingFare: fare.startingFare,
+      foodOrderMode: category === 'food' ? orderMode : 'ready_pickup',
+      foodOutletName: category === 'food' ? outletName : undefined,
+      foodItems: category === 'food' ? items : undefined,
       weightKg: round2(weight),
       dimensions: dims,
       isFragile: Boolean(isFragile) || category === 'fragile' || category === 'electronics',
@@ -158,15 +198,13 @@ router.post('/', auth('client'), async (req, res, next) => {
       distanceKm: route.distanceKm,
       estimatedMinutes: route.minutes,
       distanceSource: route.source,
-      offeredAmount: toAmount(offeredAmount) || undefined,
       status: 'bidding',
-      biddingEndsAt: new Date(Date.now() + window * 60000),
     });
 
     await delivery.populate('client', 'name rating phone');
     res.status(201).json({
       delivery: delivery.toPublic({ viewer: req.user }),
-      suggested: suggestedFare(route.distanceKm, category),
+      pricing: fare,
     });
   } catch (err) {
     next(err);
@@ -181,7 +219,7 @@ router.get('/nearby', auth('rider'), async (req, res, next) => {
     const rider = req.user;
     const capacity = rider.carrierCapacityKg || 5;
 
-    const live = { status: 'bidding', biddingEndsAt: { $gt: new Date() } };
+    const live = { status: 'bidding' };
     const capable = [
       { $or: [{ weightKg: { $exists: false } }, { weightKg: { $lte: capacity } }] },
     ];
@@ -349,11 +387,19 @@ router.get('/:id', auth(), async (req, res, next) => {
 
     const unlocked = (await unlockedFor(isRider ? user._id : null, [job._id])).has(String(job._id));
     const myBid = isRider ? await Bid.findOne({ deliveryRequest: job._id, rider: user._id }) : null;
+    const publicDelivery = job.toPublic({ unlocked, viewer: user });
+    if (publicDelivery.startingFare == null) {
+      const pricing = await marketplacePricing.getPricing();
+      publicDelivery.startingFare = calculateFare(
+        job.distanceKm,
+        job.urgency || 'standard',
+        pricing
+      ).startingFare;
+    }
 
     res.json({
-      delivery: job.toPublic({ unlocked, viewer: user }),
+      delivery: publicDelivery,
       myBid: bidView(myBid),
-      riderGuideFare: isRider ? riderGuideFare(job.distanceKm) : null,
     });
   } catch (err) {
     next(err);
@@ -488,7 +534,7 @@ router.post('/:id/bids', auth('rider'), async (req, res, next) => {
   try {
     const job = await DeliveryRequest.findById(req.params.id);
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
-    if (job.status !== 'bidding' || job.biddingEndsAt <= new Date()) {
+    if (job.status !== 'bidding') {
       throw fail(409, 'BIDDING_CLOSED', 'Bidding has closed on this delivery.');
     }
 
@@ -551,6 +597,50 @@ router.post('/:id/bids', auth('rider'), async (req, res, next) => {
       bid: bid.toPublic(),
       wallet: { balance },
       charging: { free, fee: free ? 0 : fee, freeBidsUsed: freeBidsUsed + 1, freeBids: fees().freeBids },
+      delivery: { _id: job._id, bidCount: job.bidCount },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/:id/bids/:bidId', auth('rider'), async (req, res, next) => {
+  try {
+    const job = await DeliveryRequest.findById(req.params.id);
+    if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+    if (job.status !== 'bidding') {
+      throw fail(409, 'BIDDING_CLOSED', 'This delivery is no longer accepting offer changes.');
+    }
+
+    const bid = await Bid.findOne({
+      _id: req.params.bidId,
+      deliveryRequest: job._id,
+      rider: req.user._id,
+      status: 'pending',
+    });
+    if (!bid) throw fail(404, 'NOT_FOUND', 'That offer can no longer be changed.');
+    if (job.weightKg > (req.user.carrierCapacityKg || 5)) {
+      throw fail(400, 'TOO_HEAVY', 'That parcel is heavier than your carrier capacity.');
+    }
+    if (job.requiresInsulatedBag && !req.user.hasInsulatedBox) {
+      throw fail(400, 'NEEDS_INSULATED_BOX', 'This parcel needs an insulated delivery box.');
+    }
+
+    const amount = toAmount(req.body.amount);
+    if (!amount || amount <= 0 || amount > 10000) {
+      throw fail(400, 'BAD_AMOUNT', 'Enter an offer between $0.01 and $10,000.');
+    }
+    const eta = Number(req.body.etaMinutes);
+    bid.amount = amount;
+    bid.etaMinutes = Number.isFinite(eta) && eta >= 1 && eta <= 600 ? Math.round(eta) : undefined;
+    bid.message = String(req.body.message || '').trim().slice(0, 400);
+    bid.skipped = false;
+    await bid.save();
+    await bid.populate('rider', 'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone');
+
+    res.json({
+      bid: bid.toPublic(),
+      charging: { fee: 0, revised: true },
       delivery: { _id: job._id, bidCount: job.bidCount },
     });
   } catch (err) {

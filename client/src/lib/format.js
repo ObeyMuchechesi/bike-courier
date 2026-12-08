@@ -95,17 +95,6 @@ export const bidStatusLabel = {
   withdrawn: 'Withdrawn',
 };
 
-/** "34 min left" / "Ended" for a bidding deadline. */
-export const timeLeft = (value) => {
-  if (!value) return '—';
-  const ms = new Date(value).getTime() - Date.now();
-  if (ms <= 0) return 'Ended';
-  const minutes = Math.round(ms / 60000);
-  if (minutes < 60) return `${minutes} min left`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours}h ${minutes % 60}m left`;
-};
-
 export const relativeTime = (value) => {
   if (!value) return '';
   const seconds = Math.round((Date.now() - new Date(value).getTime()) / 1000);

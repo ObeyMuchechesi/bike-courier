@@ -17,7 +17,6 @@ import {
   relativeTime,
   statusLabel,
   statusTone,
-  timeLeft,
   VEHICLES,
 } from '../lib/format';
 
@@ -508,9 +507,6 @@ export default function DeliveryDetail() {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">{delivery.title}</h1>
             <Badge tone={statusTone[delivery.status]}>{statusLabel[delivery.status]}</Badge>
-            {delivery.status === 'bidding' && (
-              <span className="text-xs font-semibold text-emerald-700">{timeLeft(delivery.biddingEndsAt)}</span>
-            )}
           </div>
           <p className="mt-1 text-sm text-slate-500">
             Posted {dateTime(delivery.createdAt)} · {delivery.bidCount} {delivery.bidCount === 1 ? 'bid' : 'bids'}
@@ -609,17 +605,32 @@ export default function DeliveryDetail() {
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-wide text-slate-400">
-                  {delivery.finalAmount ? 'Agreed' : 'Budget'}
+                  {delivery.finalAmount != null ? 'Agreed price' : 'Starting fare'}
                 </dt>
                 <dd className="font-medium text-slate-900">
-                  {delivery.finalAmount
+                  {delivery.finalAmount != null
                     ? money(delivery.finalAmount)
-                    : delivery.offeredAmount
-                      ? money(delivery.offeredAmount)
-                      : 'Open'}
+                    : delivery.startingFare != null
+                      ? money(delivery.startingFare)
+                      : delivery.offeredAmount != null
+                        ? money(delivery.offeredAmount)
+                        : '—'}
                 </dd>
               </div>
             </dl>
+
+            {delivery.parcelCategory === 'food' && (
+              <div className="mt-4 rounded-2xl bg-amber-50 p-4 text-sm">
+                <p className="font-semibold text-amber-950">
+                  {delivery.foodOrderMode === 'rider_purchase' ? 'Rider purchase' : 'Ready-order pickup'}
+                </p>
+                <p className="mt-1 text-amber-900">Outlet: {delivery.foodOutletName || '—'}</p>
+                {delivery.foodItems && <p className="mt-2 whitespace-pre-wrap text-amber-900">{delivery.foodItems}</p>}
+                <p className="mt-2 text-xs text-amber-800">
+                  Food costs are paid to the outlet directly, outside BikeCourier.
+                </p>
+              </div>
+            )}
 
             {(delivery.isFragile || delivery.requiresInsulatedBag) && (
               <div className="mt-4 flex flex-wrap gap-2">
@@ -1264,6 +1275,7 @@ export default function DeliveryDetail() {
         job={delivery}
         open={bidOpen}
         onClose={() => setBidOpen(false)}
+        existingBid={myBid}
         onDone={(bid) => {
           setMyBid({ _id: bid._id, amount: bid.amount, etaMinutes: bid.etaMinutes, status: 'pending' });
           load();

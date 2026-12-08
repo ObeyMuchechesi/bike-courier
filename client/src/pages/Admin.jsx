@@ -9,6 +9,7 @@ export default function Admin() {
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [deliveries, setDeliveries] = useState([]);
+  const [pricing, setPricing] = useState(null);
   const [sos, setSos] = useState([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -22,16 +23,18 @@ export default function Admin() {
   const load = useCallback(async () => {
     try {
       setError('');
-      const [statsRes, usersRes, deliveriesRes, sosRes] = await Promise.all([
+      const [statsRes, usersRes, deliveriesRes, sosRes, pricingRes] = await Promise.all([
         api.get('/admin/stats'),
         api.get('/admin/users'),
         api.get('/admin/deliveries'),
         api.get('/safety/sos'),
+        api.get('/admin/pricing'),
       ]);
       setStats(statsRes.data);
       setUsers(usersRes.data.users || []);
       setDeliveries(deliveriesRes.data.deliveries || []);
       setSos(sosRes.data.events || []);
+      setPricing(pricingRes.data.pricing);
     } catch (err) {
       setError(errorMessage(err, 'Could not load the console.'));
     } finally {
@@ -42,6 +45,36 @@ export default function Admin() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const savePricing = async (event) => {
+    event.preventDefault();
+    setBusyId('pricing');
+    setError('');
+    setNotice('');
+    try {
+      const { data } = await api.put('/admin/pricing', pricing);
+      setPricing(data.pricing);
+      setNotice('Starting fares and urgency surcharges saved.');
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save pricing.'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const updateFareBand = (index, amount) =>
+    setPricing((current) => ({
+      ...current,
+      fareBands: current.fareBands.map((band, bandIndex) =>
+        bandIndex === index ? { ...band, amount } : band
+      ),
+    }));
+
+  const updateUrgencySurcharge = (level, amount) =>
+    setPricing((current) => ({
+      ...current,
+      urgencySurcharges: { ...current.urgencySurcharges, [level]: amount },
+    }));
 
   const toggleBlock = async (account) => {
     setBusyId(account._id);
@@ -158,6 +191,15 @@ export default function Admin() {
           }`}
         >
           Deliveries ({deliveries.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('pricing')}
+          className={`rounded-xl px-4 py-2 text-sm font-semibold ${
+            tab === 'pricing' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-300'
+          }`}
+        >
+          Pricing
         </button>
         <button
           type="button"
@@ -299,6 +341,93 @@ export default function Admin() {
             </table>
           </div>
         </div>
+      ) : tab === 'pricing' ? (
+        <form onSubmit={savePricing} className="space-y-5">
+          <section className="card space-y-4 p-6">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Distance-based starting fares</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Prices apply to route distance; each upper bound is included. Orders over 30 km add the configured
+                extra-kilometre rate.
+              </p>
+            </div>
+            {!pricing ? (
+              <p className="text-sm text-slate-500">Pricing settings are unavailable.</p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {pricing.fareBands.map((band, index) => {
+                  const minKm = index === 0 ? 0 : pricing.fareBands[index - 1].maxKm;
+                  return (
+                    <label key={band.maxKm} className="rounded-xl bg-slate-50 p-3">
+                      <span className="label">{index === 0 ? `${minKm}-${band.maxKm}` : `>${minKm}-${band.maxKm}`} km · USD</span>
+                      <input
+                        type="number"
+                        min="0.01"
+                        max="10000"
+                        step="0.01"
+                        value={band.amount}
+                        onChange={(event) => updateFareBand(index, event.target.value)}
+                        className="input"
+                        required
+                      />
+                    </label>
+                  );
+                })}
+                <label className="rounded-xl bg-slate-50 p-3">
+                  <span className="label">Each started km over 30 · USD</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="10000"
+                    step="0.01"
+                    value={pricing.over30KmPerKm}
+                    onChange={(event) =>
+                      setPricing((current) => ({ ...current, over30KmPerKm: event.target.value }))
+                    }
+                    className="input"
+                    required
+                  />
+                </label>
+              </div>
+            )}
+          </section>
+
+          <section className="card space-y-4 p-6">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Urgency surcharges</h2>
+              <p className="mt-1 text-sm text-slate-600">Applied as a percentage of the distance fare.</p>
+            </div>
+            {pricing && (
+              <div className="grid gap-3 sm:grid-cols-3">
+                {[
+                  ['standard', 'Standard'],
+                  ['urgent', 'Urgent'],
+                  ['express', 'Express'],
+                ].map(([level, label]) => (
+                  <label key={level} className="rounded-xl bg-slate-50 p-3">
+                    <span className="label">{label} · %</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="0.01"
+                      value={pricing.urgencySurcharges[level]}
+                      onChange={(event) => updateUrgencySurcharge(level, event.target.value)}
+                      className="input"
+                      required
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <div className="flex justify-end">
+            <button type="submit" disabled={!pricing || busyId === 'pricing'} className="btn-primary">
+              {busyId === 'pricing' ? 'Saving…' : 'Save pricing'}
+            </button>
+          </div>
+        </form>
       ) : (
         <div className="space-y-3">
           {sos.length === 0 && (

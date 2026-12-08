@@ -5,10 +5,22 @@ for them, and riders spend a prepaid wallet on address unlocks and, after their 
 bids, on each bid. A 12% commission is deducted from the rider's wallet when a delivery is completed.
 
 - **Client** — post a delivery (category, weight up to 10 kg, size, fragile/insulated flags),
-  compare bids with ETAs, accept one, follow the live rider pin, hand over a 4-digit code, rate the rider.
+  choose urgency, compare bids with ETAs, accept one, follow the live rider pin, hand over a 4-digit code, rate the rider.
 - **Rider** — set vehicle and carrier capacity, see only jobs the bike can carry, unlock addresses,
-  bid with a price and ETA, add pickup/drop-off photos, share live location, complete with the client's OTP.
-- **Admin** — platform stats, user search, block accounts, adjust wallets, cancel deliveries.
+  offer a price and ETA, revise an offer without an extra bid fee, add pickup/drop-off photos, share live location,
+  complete with the client's OTP.
+- **Admin** — platform stats, user search, block accounts, adjust wallets, cancel deliveries, configure starting fares.
+
+Open deliveries remain available until the client accepts an offer or cancels. Starting fares are based on
+route distance and can be changed in the Admin console. Defaults are $3 for 0-3 km, $4 for over 3-5 km,
+$5 for over 5-10 km, $8 for over 10-15 km, $10 for over 15-20 km, $13 for over 20-25 km, and $15 for
+over 25-30 km; each started kilometre over 30 km adds $1. Urgent deliveries add 25%, and Express adds 50%.
+Clients can accept an offer below or above the starting fare.
+
+Food deliveries support ready-order pickup or a rider purchasing listed items at an outlet. Nearby outlet
+search uses Geoapify Places when `GEOAPIFY_API_KEY` is configured; clients can also enter the outlet manually.
+Only riders with an insulated box are eligible for food requests. Food purchases are paid to the outlet directly,
+outside BikeCourier.
 
 ## Bike rules
 

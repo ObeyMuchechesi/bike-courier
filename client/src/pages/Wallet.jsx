@@ -112,14 +112,12 @@ export default function Wallet() {
   };
 
   const bidFee = money(fees?.bid ?? 0.05);
-  const unlockFee = money(fees?.unlock ?? 0.25);
-
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Wallet"
         title="Prepaid access"
-        description={`Bids cost ${bidFee} and address unlocks cost ${unlockFee}. Top up so you never miss a job.`}
+        description={`Top up wallet credit for rider bids. A ${bidFee} bid fee applies after any free bids.`}
       />
 
       {error && <Notice tone="error">{error}</Notice>}
@@ -128,8 +126,7 @@ export default function Wallet() {
       <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
         <WalletCard showTopUp={false}>
           <p className="mt-3 text-sm text-emerald-100/80">
-            Covers roughly {Math.floor((wallet.balance || 0) / (fees?.bid ?? 0.05))} bids and{' '}
-            {Math.floor((wallet.balance || 0) / (fees?.unlock ?? 0.25))} unlocks.
+            Covers roughly {Math.floor((wallet.balance || 0) / (fees?.bid ?? 0.05))} paid bids.
           </p>
 
           {pending && pending.status === 'pending' && (

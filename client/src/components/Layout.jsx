@@ -159,15 +159,6 @@ export default function Layout() {
         </main>
       )}
 
-      {!fullBleed && (
-        <footer className="mt-8 border-t border-ink-200 bg-white pb-24 md:pb-0">
-          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-sm text-ink-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-            <p>© {new Date().getFullYear()} BikeCourier. Deliveries, decided by bids.</p>
-            <p>Bikes only, 10 kg max · Riders pay for unlocks, first bids are free · Clients post free.</p>
-          </div>
-        </footer>
-      )}
-
       {!immersiveClientMap && <BottomNav />}
     </div>
   );

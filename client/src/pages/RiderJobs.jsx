@@ -283,7 +283,6 @@ export default function RiderJobs() {
               <span className="font-semibold text-gray-200">
                 {freeLeft > 0 ? `${freeLeft} free bids left` : `Bid fee ${money(fees?.bid ?? 0.05)}`}
               </span>
-              <span>Unlock {money(fees?.unlock ?? 0.25)}</span>
               <span>{Math.round((fees?.commissionRate ?? 0.12) * 100)}% commission on completion</span>
               {returnTrip?.enabled && (
                 <span className="rounded-full bg-brand-500/15 px-2 py-0.5 font-semibold text-brand-200">
@@ -294,7 +293,7 @@ export default function RiderJobs() {
               )}
             </div>
             <p className="mt-1 text-gray-500">
-              Exact addresses stay hidden until you unlock · food jobs need an insulated box
+              Food jobs need an insulated box
               {user.hasInsulatedBox ? '' : ' (yours is off)'}.
             </p>
           </div>
@@ -305,6 +304,7 @@ export default function RiderJobs() {
         job={bidJob}
         open={Boolean(bidJob)}
         onClose={() => setBidJob(null)}
+        existingBid={bidJob?.myBid}
         onDone={() => {
           load();
         }}
