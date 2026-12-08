@@ -56,19 +56,6 @@
   font-size: 10px;
   background: rgba(255, 255, 255, 0.75) !important;
 }
-.map-dark .leaflet-control-attribution {
-  color: #cbd5e1;
-  background: rgba(18, 19, 22, 0.8) !important;
-}
-.map-dark .leaflet-control-attribution a {
-  color: #a7f3d0;
-}
-.map-dark.leaflet-container {
-  background: #101114;
-}
-.map-dark .leaflet-tile {
-  filter: brightness(0.72) invert(1) contrast(2) hue-rotate(205deg) saturate(0.55) brightness(0.82);
-}
 .map-pin {
   background: transparent;
   border: 0;
@@ -79,4 +66,306 @@
 }
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #0b1220 !important;
+    color: #e2e8f0;
+  }
+
+  .card,
+  .sheet,
+  .input,
+  [class~="bg-white"],
+  [class~="bg-white/85"],
+  [class~="bg-white/90"],
+  [class~="bg-white/95"],
+  [class~="bg-slate-50"],
+  [class~="bg-ink-50"],
+  [class~="bg-ink-100"] {
+    background-color: #111827 !important;
+  }
+
+  .input {
+    color: #e2e8f0 !important;
+    --tw-ring-color: #334155 !important;
+  }
+
+  .btn-ghost {
+    background-color: #1e293b !important;
+    color: #e2e8f0 !important;
+    --tw-ring-color: #334155 !important;
+  }
+
+  [class~="bg-slate-100"],
+  [class~="bg-ink-200"] {
+    background-color: #1e293b !important;
+  }
+
+  [class~="bg-slate-200"],
+  [class~="bg-ink-300"] {
+    background-color: #334155 !important;
+  }
+
+  [class~="text-slate-900"],
+  [class~="text-slate-800"],
+  [class~="text-slate-700"],
+  [class~="text-ink-900"],
+  [class~="text-ink-700"],
+  [class~="text-ink-600"],
+  [class~="text-gray-900"],
+  [class~="text-gray-800"],
+  [class~="text-gray-700"] {
+    color: #e2e8f0 !important;
+  }
+
+  [class~="text-slate-600"],
+  [class~="text-slate-500"],
+  [class~="text-slate-400"],
+  [class~="text-ink-500"],
+  [class~="text-ink-400"],
+  [class~="text-gray-600"],
+  [class~="text-gray-500"],
+  [class~="text-gray-400"] {
+    color: #94a3b8 !important;
+  }
+
+  [class~="border-slate-100"],
+  [class~="border-slate-200"],
+  [class~="border-slate-300"],
+  [class~="border-ink-100"],
+  [class~="border-ink-200"],
+  [class~="divide-slate-100"] > :not([hidden]) ~ :not([hidden]) {
+    border-color: #334155 !important;
+  }
+
+  [class~="ring-slate-200"],
+  [class~="ring-ink-200"] {
+    --tw-ring-color: #334155 !important;
+  }
+
+  [class~="bg-emerald-50"],
+  [class~="bg-green-50"],
+  [class~="bg-brand-50"] {
+    background-color: #052e23 !important;
+  }
+
+  [class~="bg-amber-50"] {
+    background-color: #422006 !important;
+  }
+
+  [class~="bg-rose-50"] {
+    background-color: #4c0519 !important;
+  }
+
+  [class~="bg-indigo-50"],
+  [class~="bg-blue-50"],
+  [class~="bg-sky-50"] {
+    background-color: #172554 !important;
+  }
+
+  [class~="text-emerald-700"],
+  [class~="text-emerald-800"],
+  [class~="text-green-700"],
+  [class~="text-brand-700"],
+  [class~="text-indigo-700"],
+  [class~="text-blue-700"],
+  [class~="text-sky-700"] {
+    color: #a7f3d0 !important;
+  }
+
+  [class~="text-amber-700"],
+  [class~="text-amber-800"] {
+    color: #fde68a !important;
+  }
+
+  [class~="text-rose-700"] {
+    color: #fda4af !important;
+  }
+
+  [class~="placeholder-slate-400"]::placeholder,
+  [class~="placeholder-ink-400"]::placeholder {
+    color: #94a3b8 !important;
+  }
+
+  .leaflet-container {
+    background: #101114;
+  }
+
+  .leaflet-tile {
+    filter: brightness(0.72) invert(1) contrast(2) hue-rotate(205deg) saturate(0.55) brightness(0.82);
+  }
+
+  .leaflet-control-attribution {
+    color: #cbd5e1;
+    background: rgba(18, 19, 22, 0.8) !important;
+  }
+
+  .leaflet-control-attribution a {
+    color: #a7f3d0;
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+  }
+
+  .client-map-home {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+  }
+
+  .client-map-home .map-chrome,
+  .client-map-home .map-sheet {
+    background-color: rgba(255, 255, 255, 0.96) !important;
+    border-color: #e2e8f0 !important;
+    color: #0f172a !important;
+  }
+
+  .client-map-home .map-chrome .text-white,
+  .client-map-home .map-chrome .text-gray-200,
+  .client-map-home .map-chrome .text-gray-300,
+  .client-map-home .map-sheet .text-white,
+  .client-map-home .map-sheet .text-gray-100,
+  .client-map-home .map-sheet .text-gray-200 {
+    color: #0f172a !important;
+  }
+
+  .client-map-home .map-chrome .text-gray-400,
+  .client-map-home .map-chrome .text-gray-500,
+  .client-map-home .map-sheet .text-gray-400,
+  .client-map-home .map-sheet .text-gray-500 {
+    color: #64748b !important;
+  }
+
+  .client-map-home .map-chrome .text-brand-200,
+  .client-map-home .map-delivery-card .text-brand-200 {
+    color: #047857 !important;
+  }
+
+  .client-map-home .map-chrome .bg-gray-800 {
+    background-color: #e2e8f0 !important;
+  }
+
+  .client-map-home .map-sheet .bg-gray-600 {
+    background-color: #cbd5e1 !important;
+  }
+
+  .client-map-home .map-category {
+    background-color: #f8fafc !important;
+    border-color: #e2e8f0 !important;
+    color: #334155 !important;
+  }
+
+  .client-map-home .map-category-selected,
+  .client-map-home .map-category-selected * {
+    color: #fff !important;
+  }
+
+  .client-map-home .map-search,
+  .client-map-home .map-delivery-card {
+    background-color: #f8fafc !important;
+    color: #0f172a !important;
+  }
+
+  .client-map-home .map-search .text-gray-100,
+  .client-map-home .map-delivery-card .text-white {
+    color: #0f172a !important;
+  }
+
+  .client-map-home .map-search .text-gray-400,
+  .client-map-home .map-delivery-card .text-gray-400,
+  .client-map-home .map-delivery-card .text-gray-500 {
+    color: #64748b !important;
+  }
+
+  .client-map-home .map-sheet .btn-primary {
+    color: #fff !important;
+  }
+
+  .map-chrome,
+  .map-sheet,
+  .map-control {
+    border-color: #e2e8f0 !important;
+  }
+
+  .map-chrome,
+  .map-sheet {
+    background-color: rgba(255, 255, 255, 0.96) !important;
+    color: #0f172a !important;
+  }
+
+  .map-chrome .text-white,
+  .map-chrome .text-gray-200,
+  .map-chrome .text-gray-300,
+  .map-sheet .text-white,
+  .map-sheet .text-gray-200 {
+    color: #0f172a !important;
+  }
+
+  .map-chrome .text-gray-400,
+  .map-chrome .text-gray-500,
+  .map-sheet .text-gray-400,
+  .map-sheet .text-gray-500 {
+    color: #64748b !important;
+  }
+
+  .map-chrome .text-brand-200 {
+    color: #047857 !important;
+  }
+
+  .map-sheet .map-delivery-card {
+    background-color: #f8fafc !important;
+    color: #0f172a !important;
+  }
+
+  .map-sheet .map-delivery-card .text-white {
+    color: #0f172a !important;
+  }
+
+  .map-sheet .map-delivery-card .text-gray-400,
+  .map-sheet .map-delivery-card .text-gray-500 {
+    color: #64748b !important;
+  }
+
+  .map-sheet .map-delivery-card [class~="text-white/70"] {
+    color: #475569 !important;
+  }
+
+  .map-sheet .map-category-selected,
+  .map-sheet .map-category-selected * {
+    color: #fff !important;
+  }
+
+  .map-sheet .btn-primary {
+    color: #fff !important;
+  }
+
+  .map-loading-surface {
+    background: #e6ecf1 !important;
+  }
+
+  .map-control {
+    background-color: rgba(255, 255, 255, 0.96) !important;
+    color: #0f172a !important;
+  }
+
+  .leaflet-container {
+    background: #e6ecf1;
+  }
+
+  .leaflet-control-attribution {
+    color: #475569;
+    background: rgba(255, 255, 255, 0.75) !important;
+  }
+
+  .leaflet-control-attribution a {
+    color: #047857;
+  }
 }

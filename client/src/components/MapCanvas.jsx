@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { Circle, MapContainer, Marker, Polyline, TileLayer, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
+import useSystemTheme from '../lib/useSystemTheme';
 
 export const HARARE = [-17.8292, 31.0522];
 
@@ -17,7 +18,7 @@ const pinIcon = ({ tone = 'brand', label = '', dark = false, isCurrentLocation =
       className: 'map-pin',
       iconSize: [42, 56],
       iconAnchor: [21, 48],
-      html: '<span class="relative grid h-10 w-10 place-items-center rounded-xl border-2 border-[#17243a] bg-white shadow-float"><svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="#111827" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="7" r="3"/><path d="M5.5 20c.5-4 2.7-6 6.5-6s6 2 6.5 6"/></svg></span><span class="absolute left-[17px] top-[43px] h-2.5 w-2.5 rounded-full border-2 border-white bg-blue-500 shadow"></span>',
+      html: '<span class="relative grid h-10 w-10 place-items-center rounded-xl border-2 border-white bg-white shadow-float"><svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="#111827" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="7" r="3"/><path d="M5.5 20c.5-4 2.7-6 6.5-6s6 2 6.5 6"/></svg></span><span class="absolute left-[17px] top-[43px] h-2.5 w-2.5 rounded-full border-2 border-white bg-blue-500 shadow"></span>',
     });
   }
 
@@ -37,9 +38,7 @@ const pinIcon = ({ tone = 'brand', label = '', dark = false, isCurrentLocation =
     className: 'map-pin',
     iconSize: [34, 34],
     iconAnchor: [17, 17],
-    html: `<span class="flex h-[34px] w-[34px] items-center justify-center rounded-full border-[3px] ${
-      dark ? 'border-[#17181c]' : 'border-white'
-    } text-[12px] font-bold shadow-float ${tones[tone] || tones.brand}">${
+    html: `<span class="flex h-[34px] w-[34px] items-center justify-center rounded-full border-[3px] border-white text-[12px] font-bold shadow-float ${tones[tone] || tones.brand}">${
       initial || '<span class="h-2 w-2 rounded-full bg-current"></span>'
     }</span>`,
   });
@@ -115,7 +114,7 @@ function MapControls({ zoom, location, onLocate }) {
       onMouseDown={preventMapGesture}
       onTouchStart={preventMapGesture}
     >
-      <div className="pointer-events-auto overflow-hidden rounded-xl border border-white/10 bg-[#1c1c1e]/95 text-white shadow-xl">
+      <div className="map-control pointer-events-auto overflow-hidden rounded-xl border border-white/10 bg-[#1c1c1e]/95 text-white shadow-xl">
         <button
           type="button"
           aria-label="Zoom in"
@@ -147,7 +146,7 @@ function MapControls({ zoom, location, onLocate }) {
               { duration: 0.45 }
             );
           }}
-          className="pointer-events-auto grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-[#1c1c1e]/95 text-white shadow-xl hover:bg-white/10"
+          className="map-control pointer-events-auto grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-[#1c1c1e]/95 text-white shadow-xl hover:bg-white/10"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5" aria-hidden="true">
             <circle cx="12" cy="12" r="7" />
@@ -172,7 +171,6 @@ export default function MapCanvas({
   height,
   className = '',
   onSelect,
-  dark = false,
   fitBounds = true,
   routeCoordinates = [],
   location,
@@ -182,6 +180,7 @@ export default function MapCanvas({
   onLocate,
   onMapDrag,
 }) {
+  const dark = useSystemTheme();
   const points = markers.filter((marker) => Number.isFinite(marker.lat) && Number.isFinite(marker.lng));
   const fallback = center || [HARARE[0], HARARE[1]];
   const initial = fitBounds && points.length ? [points[0].lat, points[0].lng] : fallback;
@@ -196,12 +195,14 @@ export default function MapCanvas({
         zoom={zoom}
         scrollWheelZoom={false}
         zoomControl={false}
-        className={`h-full w-full ${dark ? 'map-dark' : ''}`}
+        className="h-full w-full"
       >
         <TileLayer
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           maxZoom={19}
+          detectRetina
+          updateWhenZooming={false}
         />
         <ViewController
           points={points}

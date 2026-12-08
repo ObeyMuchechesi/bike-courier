@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import BottomNav from './BottomNav';
 import { useAuth } from '../context/AuthContext';
 import { homeFor, initials, money } from '../lib/format';
+import useSystemTheme from '../lib/useSystemTheme';
 
 const navFor = (role) => {
   if (role === 'client') {
@@ -31,12 +32,11 @@ export default function Layout() {
   const { user, wallet, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const darkMap = useSystemTheme();
   const links = navFor(user?.role);
   const immersiveClientMap =
     user?.role === 'client' && ['/client', '/dashboard'].includes(location.pathname);
   const fullBleed = location.pathname === '/jobs' || immersiveClientMap;
-  const darkMap = fullBleed;
-
   return (
     <div className={`${fullBleed ? 'flex h-[100dvh] flex-col overflow-hidden' : 'min-h-screen'} bg-ink-100`}>
       <header

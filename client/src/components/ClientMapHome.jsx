@@ -9,20 +9,36 @@ const MapCanvas = lazy(() => import('./MapCanvas'));
 const HARARE_CENTER = [-17.8292, 31.0522];
 
 const CATEGORY_ICONS = {
-  bike: '🏍️',
-  document: '📄',
-  small_parcel: '📦',
   food: '🍔',
   medicine: '💊',
-  fragile: '🫙',
-  electronics: '📱',
+  small_parcel: '📦',
 };
 
 const HOME_SHORTCUTS = [
-  { id: 'bike', label: 'Bike', category: null },
-  { id: 'food', label: 'Food', category: 'food' },
-  { id: 'medicine', label: 'Medicine', category: 'medicine' },
-  { id: 'small_parcel', label: 'Parcel', category: 'small_parcel' },
+  {
+    id: 'bike',
+    label: 'Bike',
+    category: null,
+    description: 'Documents and parcels, carried by a local motorbike courier.',
+  },
+  {
+    id: 'food',
+    label: 'Food',
+    category: 'food',
+    description: 'Meals carried carefully by motorbike.',
+  },
+  {
+    id: 'medicine',
+    label: 'Medicine',
+    category: 'medicine',
+    description: 'A quick, careful motorbike trip for medicine.',
+  },
+  {
+    id: 'small_parcel',
+    label: 'Parcel',
+    category: 'small_parcel',
+    description: 'Send a small parcel with a nearby motorbike rider.',
+  },
 ];
 
 const locationErrorMessage = (code) => {
@@ -36,6 +52,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
   const navigate = useNavigate();
   const [selectedPin, setSelectedPin] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState('bike');
   const [livePosition, setLivePosition] = useState(null);
   const [locationError, setLocationError] = useState('');
   const [followLocation, setFollowLocation] = useState(true);
@@ -54,6 +71,11 @@ export default function ClientMapHome({ deliveries, error, user }) {
       ? [Number(user.location.lat), Number(user.location.lng)]
       : null;
   const center = livePosition ? [livePosition.lat, livePosition.lng] : savedCenter || HARARE_CENTER;
+  const selectedShortcut =
+    HOME_SHORTCUTS.find((category) => category.id === selectedCategory) || HOME_SHORTCUTS[0];
+  const deliveryUrl = selectedShortcut.category
+    ? `/deliveries/new?category=${selectedShortcut.category}`
+    : '/deliveries/new';
 
   useEffect(() => {
     if (!navigator.geolocation) {
@@ -130,14 +152,13 @@ export default function ClientMapHome({ deliveries, error, user }) {
     delivery.status === 'bidding' ? `/bids/${delivery._id}` : `/deliveries/${delivery._id}`;
 
   return (
-    <div className="relative h-full min-h-0 overflow-hidden bg-[#0F1420] text-white">
+    <div className="client-map-home relative h-full min-h-0 overflow-hidden bg-[#0F1420] text-white">
       <div className="absolute inset-x-0 top-0 h-[56dvh] lg:inset-0 lg:h-auto">
-        <Suspense fallback={<div className="h-full w-full bg-[#0F1420]" />}>
+        <Suspense fallback={<div className="map-loading-surface h-full w-full bg-[#0F1420]" />}>
           <MapCanvas
             markers={markers}
             center={center}
             zoom={15}
-            dark
             fitBounds={false}
             location={livePosition}
             locationAccuracy={livePosition?.accuracy}
@@ -158,15 +179,15 @@ export default function ClientMapHome({ deliveries, error, user }) {
             aria-expanded={menuOpen}
             aria-controls="client-map-menu"
             onClick={() => setMenuOpen((open) => !open)}
-            className="relative flex h-12 w-12 items-center justify-center rounded-full bg-[#1c1c1e] text-white shadow-xl"
+            className="map-chrome relative flex h-12 w-12 items-center justify-center rounded-full bg-[#1c1c1e] text-white shadow-xl"
           >
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" />
             </svg>
           </button>
           <Link
-            to="/deliveries/new"
-            className="flex items-center gap-2 rounded-full bg-[#1c1c1e] px-4 py-2.5 text-white shadow-xl"
+            to={deliveryUrl}
+            className="map-chrome flex items-center gap-2 rounded-full bg-[#1c1c1e] px-4 py-2.5 text-white shadow-xl"
             aria-label="Choose pickup area"
           >
             <span className="text-xs font-semibold">{areaLabel}</span>
@@ -179,7 +200,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
         {locationError && (
           <p
             role="status"
-            className="pointer-events-auto mt-3 max-w-sm rounded-xl border border-white/10 bg-[#1c1c1e]/95 px-3 py-2 text-xs leading-relaxed text-gray-300 shadow-xl"
+            className="map-chrome pointer-events-auto mt-3 max-w-sm rounded-xl border border-white/10 bg-[#1c1c1e]/95 px-3 py-2 text-xs leading-relaxed text-gray-300 shadow-xl"
           >
             {locationError}
           </p>
@@ -188,11 +209,11 @@ export default function ClientMapHome({ deliveries, error, user }) {
         {menuOpen && (
           <div
             id="client-map-menu"
-            className="pointer-events-auto absolute left-4 top-[calc(env(safe-area-inset-top)_+_5rem)] w-56 rounded-2xl border border-white/10 bg-[#1c1c1e] p-2 text-sm shadow-xl"
+            className="map-chrome pointer-events-auto absolute left-4 top-[calc(env(safe-area-inset-top)_+_5rem)] w-56 rounded-2xl border border-white/10 bg-[#1c1c1e] p-2 text-sm shadow-xl"
           >
             <p className="px-3 py-2 text-xs font-medium text-gray-400">{user.name}</p>
             <Link
-              to="/deliveries/new"
+              to={deliveryUrl}
               onClick={() => setMenuOpen(false)}
               className="block rounded-xl px-3 py-2.5 font-semibold text-white hover:bg-white/10"
             >
@@ -212,7 +233,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
         )}
 
         <div className="pointer-events-none absolute left-1/2 top-[22dvh] w-max max-w-[calc(100%-2rem)] -translate-x-1/2 lg:top-[35dvh]">
-          <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-white/10 bg-[#1c1c1e]/90 px-4 py-3 text-white shadow-xl backdrop-blur-md">
+          <div className="map-chrome pointer-events-auto flex items-center gap-3 rounded-xl border border-white/10 bg-[#1c1c1e]/90 px-4 py-3 text-white shadow-xl backdrop-blur-md">
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Pickup point</p>
               <p className="max-w-[13rem] truncate text-sm font-bold">
@@ -220,7 +241,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
               </p>
             </div>
             <Link
-              to="/deliveries/new"
+              to={deliveryUrl}
               aria-label="Set pickup point"
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gray-800 text-lg text-gray-300"
             >
@@ -230,7 +251,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
         </div>
 
         {selectedPin && (
-          <div className="pointer-events-auto mx-auto mt-3 max-w-md rounded-xl border border-white/10 bg-[#17181c]/95 px-4 py-3 shadow-float backdrop-blur-xl lg:ml-4 lg:mr-auto">
+          <div className="map-chrome pointer-events-auto mx-auto mt-3 max-w-md rounded-xl border border-white/10 bg-[#17181c]/95 px-4 py-3 shadow-float backdrop-blur-xl lg:ml-4 lg:mr-auto">
             <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
               {selectedPin.stopLabel || 'Map pin'}
             </p>
@@ -241,7 +262,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
       </div>
 
       <div className="absolute inset-x-0 bottom-0 z-20 lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[27rem]">
-        <section className="mx-auto flex h-[44dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121212] shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
+        <section className="map-sheet mx-auto flex h-[44dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121212] shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
           <div className="flex justify-center pt-2.5 lg:hidden">
             <div className="h-1 w-10 rounded-full bg-gray-600" />
           </div>
@@ -249,35 +270,44 @@ export default function ClientMapHome({ deliveries, error, user }) {
           <div className="px-5 pb-4 pt-4">
             <div className="scrollbar-hide flex gap-2 overflow-x-auto pb-1">
               {HOME_SHORTCUTS.map((category) => (
-                <Link
+                <button
                   key={category.id}
-                  to={category.category ? `/deliveries/new?category=${category.category}` : '/deliveries/new'}
+                  type="button"
+                  aria-pressed={selectedCategory === category.id}
+                  onClick={() => setSelectedCategory(category.id)}
                   className={`flex min-w-[5.25rem] shrink-0 flex-col items-start gap-1.5 rounded-2xl border px-3 py-3 text-left transition active:scale-[.98] ${
-                    category.id === 'bike'
-                      ? 'border-blue-500/50 bg-[#2c2c6b] text-white'
-                      : 'border-white/[0.06] bg-[#1c1c1e] hover:border-brand-500/50 hover:bg-[#24262b]'
+                    selectedCategory === category.id
+                      ? 'map-category-selected border-blue-500/50 bg-[#2c2c6b] text-white'
+                      : 'map-category border-white/[0.06] bg-[#1c1c1e] text-gray-200 hover:border-brand-500/50 hover:bg-[#24262b]'
                   }`}
                 >
-                  <span className="text-xl" aria-hidden="true">{CATEGORY_ICONS[category.id]}</span>
-                  <span className={`text-[11px] font-semibold ${category.id === 'bike' ? 'text-white' : 'text-gray-200'}`}>
+                  <span className="flex items-center gap-1 text-xl" aria-hidden="true">
+                    <span>🏍️</span>
+                    {category.id !== 'bike' && <span className="text-base">{CATEGORY_ICONS[category.id]}</span>}
+                  </span>
+                  <span className="text-[11px] font-semibold">
                     {category.label}
                   </span>
-                </Link>
+                </button>
               ))}
             </div>
           </div>
 
           <div className="px-5 pb-4">
             <Link
-              to="/deliveries/new"
-              className="flex items-center gap-3 rounded-2xl bg-[#1c1c1e] px-4 py-4 ring-1 ring-white/[0.05] transition hover:bg-[#24262b]"
+              to={deliveryUrl}
+              className="map-search flex items-center gap-3 rounded-2xl bg-[#1c1c1e] px-4 py-3 ring-1 ring-white/[0.05] transition hover:bg-[#24262b]"
             >
-              <svg className="h-5 w-5 shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.5-3.5" strokeLinecap="round" />
-              </svg>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-200">
-                Where to &amp; for how much?
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-xl" aria-hidden="true">
+                {selectedShortcut.id === 'bike' ? '🏍️' : `🏍️${CATEGORY_ICONS[selectedShortcut.id]}`}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-gray-100">
+                  Continue with {selectedShortcut.label}
+                </span>
+                <span className="block truncate text-[11px] text-gray-400">
+                  {selectedShortcut.description}
+                </span>
               </span>
               <span className="text-lg text-gray-500" aria-hidden="true">›</span>
             </Link>
@@ -290,13 +320,13 @@ export default function ClientMapHome({ deliveries, error, user }) {
 
             {error && <Notice tone="error">{error}</Notice>}
             {!error && deliveries.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 rounded-2xl bg-[#1c1c1e] px-5 py-8 text-center">
+              <div className="map-delivery-card flex flex-col items-center gap-3 rounded-2xl bg-[#1c1c1e] px-5 py-8 text-center">
                 <span className="grid h-11 w-11 place-items-center rounded-2xl bg-brand-500/10 text-xl">📦</span>
                 <h3 className="text-sm font-semibold text-white">No deliveries yet</h3>
                 <p className="max-w-xs text-xs leading-relaxed text-gray-400">
                   Post your first parcel and riders nearby can send you their price.
                 </p>
-                <button type="button" onClick={() => navigate('/deliveries/new')} className="btn-primary">
+                <button type="button" onClick={() => navigate(deliveryUrl)} className="btn-primary">
                   Post a delivery
                 </button>
               </div>
@@ -306,7 +336,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
                   <Link
                     key={delivery._id}
                     to={openDelivery(delivery)}
-                    className="flex items-center gap-3 rounded-2xl bg-[#1c1c1e] p-3 transition hover:bg-[#24262b]"
+                    className="map-delivery-card flex items-center gap-3 rounded-2xl bg-[#1c1c1e] p-3 transition hover:bg-[#24262b]"
                   >
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[0.06] text-xs font-bold text-brand-200">
                       {CATEGORY_OPTIONS.find((item) => item.id === delivery.parcelCategory)?.label.charAt(0) || 'P'}

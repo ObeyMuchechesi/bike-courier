@@ -34,6 +34,7 @@ export default function PostDelivery() {
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const selectedCategory = CATEGORY_OPTIONS.find((category) => category.id === form.parcelCategory);
   const mapMarkers = [];
   if (
     pickup.lat != null &&
@@ -142,9 +143,9 @@ export default function PostDelivery() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader
-        eyebrow="New delivery"
-        title="What are we moving?"
-        description="Posting is free. Riders nearby will send their price and you choose the best one."
+        eyebrow="🏍️ Motorbike courier"
+        title={`Plan your ${selectedCategory?.label.toLowerCase() || 'delivery'}`}
+        description="Set pickup and drop-off, add any handling details, then compare bids from nearby motorbike riders."
       />
 
       <form onSubmit={submit} className="space-y-5">

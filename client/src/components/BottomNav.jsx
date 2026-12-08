@@ -1,6 +1,7 @@
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { homeFor } from '../lib/format';
+import useSystemTheme from '../lib/useSystemTheme';
 
 const Icon = ({ path, filled }) => (
   <svg
@@ -50,10 +51,8 @@ const tabsFor = (role) => {
 export default function BottomNav() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
+  const darkMap = useSystemTheme();
   if (!user) return null;
-  const darkMap =
-    location.pathname === '/jobs' || (user.role === 'client' && location.pathname === '/client');
 
   return (
     <nav
