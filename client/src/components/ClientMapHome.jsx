@@ -5,7 +5,10 @@ import { Notice } from './ui';
 
 const MapCanvas = lazy(() => import('./MapCanvas'));
 
+const HARARE_CENTER = [-17.8292, 31.0522];
+
 const CATEGORY_ICONS = {
+  bike: '🚲',
   document: '📄',
   small_parcel: '📦',
   food: '🍔',
@@ -14,16 +17,24 @@ const CATEGORY_ICONS = {
   electronics: '📱',
 };
 
+const HOME_SHORTCUTS = [
+  { id: 'bike', label: 'Bike', category: null },
+  { id: 'food', label: 'Food', category: 'food' },
+  { id: 'medicine', label: 'Medicine', category: 'medicine' },
+  { id: 'small_parcel', label: 'Parcel', category: 'small_parcel' },
+];
+
 export default function ClientMapHome({ deliveries, error, user }) {
   const navigate = useNavigate();
   const [selectedPin, setSelectedPin] = useState(null);
   const openCount = deliveries.filter((delivery) => delivery.status === 'bidding').length;
-  const center =
+  const savedCenter =
     user.location &&
     Number.isFinite(Number(user.location.lat)) &&
     Number.isFinite(Number(user.location.lng))
       ? [Number(user.location.lat), Number(user.location.lng)]
-      : undefined;
+      : null;
+  const center = savedCenter || HARARE_CENTER;
   const markers = useMemo(() => {
     const pins = [];
     if (user.location) {
@@ -66,8 +77,9 @@ export default function ClientMapHome({ deliveries, error, user }) {
           <MapCanvas
             markers={markers}
             center={center}
-            zoom={13}
+            zoom={14}
             dark
+            fitBounds={false}
             onSelect={setSelectedPin}
           />
         </Suspense>
@@ -121,16 +133,22 @@ export default function ClientMapHome({ deliveries, error, user }) {
           </div>
 
           <div className="px-5 pb-4">
-            <p className="mb-2.5 text-[10px] font-bold uppercase tracking-wide text-gray-500">Parcel type</p>
+            <p className="mb-2.5 text-[10px] font-bold uppercase tracking-wide text-gray-500">Quick start</p>
             <div className="scrollbar-hide flex gap-2 overflow-x-auto pb-1">
-              {CATEGORY_OPTIONS.map((category) => (
+              {HOME_SHORTCUTS.map((category) => (
                 <Link
                   key={category.id}
-                  to={`/deliveries/new?category=${category.id}`}
-                  className="flex min-w-[5.25rem] shrink-0 flex-col items-center gap-1.5 rounded-2xl border border-white/[0.06] bg-[#1c1d21] px-3 py-3 text-center transition hover:border-brand-500/50 hover:bg-[#24262b] active:scale-[.98]"
+                  to={category.category ? `/deliveries/new?category=${category.category}` : '/deliveries/new'}
+                  className={`flex min-w-[5.25rem] shrink-0 flex-col items-center gap-1.5 rounded-2xl border px-3 py-3 text-center transition active:scale-[.98] ${
+                    category.id === 'bike'
+                      ? 'border-blue-500/50 bg-[#2c2c6b] text-white'
+                      : 'border-white/[0.06] bg-[#1c1d21] hover:border-brand-500/50 hover:bg-[#24262b]'
+                  }`}
                 >
                   <span className="text-xl" aria-hidden="true">{CATEGORY_ICONS[category.id]}</span>
-                  <span className="text-[11px] font-semibold text-gray-200">{category.label}</span>
+                  <span className={`text-[11px] font-semibold ${category.id === 'bike' ? 'text-white' : 'text-gray-200'}`}>
+                    {category.label}
+                  </span>
                 </Link>
               ))}
             </div>

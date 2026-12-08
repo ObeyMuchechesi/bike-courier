@@ -36,7 +36,7 @@ const pinIcon = ({ tone = 'brand', label = '', dark = false }) => {
   });
 };
 
-function ViewController({ points, zoom, center }) {
+function ViewController({ points, zoom, center, fitBounds }) {
   const map = useMap();
   const key = points.map((point) => `${point.lat.toFixed(5)},${point.lng.toFixed(5)}`).join('|');
 
@@ -46,7 +46,7 @@ function ViewController({ points, zoom, center }) {
   }, [map]);
 
   useEffect(() => {
-    if (!points.length) {
+    if (!fitBounds || !points.length) {
       map.setView(center, zoom);
       return;
     }
@@ -59,7 +59,7 @@ function ViewController({ points, zoom, center }) {
       maxZoom: 15,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, map, zoom, center[0], center[1]]);
+  }, [fitBounds, key, map, zoom, center[0], center[1]]);
 
   return null;
 }
@@ -77,11 +77,12 @@ export default function MapCanvas({
   className = '',
   onSelect,
   dark = false,
+  fitBounds = true,
   routeCoordinates = [],
 }) {
   const points = markers.filter((marker) => Number.isFinite(marker.lat) && Number.isFinite(marker.lng));
   const fallback = center || [HARARE[0], HARARE[1]];
-  const initial = points.length ? [points[0].lat, points[0].lng] : fallback;
+  const initial = fitBounds && points.length ? [points[0].lat, points[0].lng] : fallback;
   const routePath = routeCoordinates
     .filter((coordinate) => Array.isArray(coordinate) && Number.isFinite(coordinate[0]) && Number.isFinite(coordinate[1]))
     .map(([lng, lat]) => [lat, lng]);
@@ -100,7 +101,7 @@ export default function MapCanvas({
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           maxZoom={19}
         />
-        <ViewController points={points} zoom={zoom} center={fallback} />
+        <ViewController points={points} zoom={zoom} center={fallback} fitBounds={fitBounds} />
         {routePath.length > 1 && (
           <Polyline
             positions={routePath}
