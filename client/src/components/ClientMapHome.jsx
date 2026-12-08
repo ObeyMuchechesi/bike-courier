@@ -76,12 +76,12 @@ export default function ClientMapHome({ deliveries, error, user }) {
 
   return (
     <div className="relative h-full min-h-0 overflow-hidden bg-[#0F1420] text-white">
-      <div className="absolute inset-0">
+      <div className="absolute inset-x-0 top-0 h-[56dvh] lg:inset-0 lg:h-auto">
         <Suspense fallback={<div className="h-full w-full bg-[#0F1420]" />}>
           <MapCanvas
             markers={markers}
             center={center}
-            zoom={16}
+            zoom={15}
             dark
             fitBounds={false}
             onSelect={setSelectedPin}
@@ -171,7 +171,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
       </div>
 
       <div className="absolute inset-x-0 bottom-0 z-20 lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:w-[27rem]">
-        <section className="mx-auto flex max-h-[48dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121212] shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
+        <section className="mx-auto flex h-[44dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121212] shadow-sheet lg:h-full lg:max-h-none lg:rounded-3xl">
           <div className="flex justify-center pt-2.5 lg:hidden">
             <div className="h-1 w-10 rounded-full bg-gray-600" />
           </div>
