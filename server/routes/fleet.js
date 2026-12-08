@@ -5,6 +5,7 @@ const Fleet = require('../models/Fleet');
 const FleetVehicle = require('../models/FleetVehicle');
 const FleetInvitation = require('../models/FleetInvitation');
 const User = require('../models/User');
+const Bid = require('../models/Bid');
 const DeliveryRequest = require('../models/DeliveryRequest');
 const wallet = require('../services/wallet');
 const authSessions = require('../services/authSessions');
@@ -172,6 +173,10 @@ router.delete('/bikes/:id', auth('fleet_owner'), async (req, res, next) => {
         { $set: { fleetStatus: 'inactive', fleetVehicle: null, isAvailable: false } }
       );
       await Promise.all([
+        Bid.updateMany(
+          { rider: vehicle.assignedRider, status: 'pending' },
+          { $set: { status: 'withdrawn' } }
+        ),
         AuthSession.updateMany(
           { user: vehicle.assignedRider, revokedAt: null },
           { $set: { revokedAt: new Date() } }
@@ -274,6 +279,7 @@ router.patch('/riders/:id', auth('fleet_owner'), async (req, res, next) => {
     await rider.save();
     if (!active) {
       await Promise.all([
+        Bid.updateMany({ rider: rider._id, status: 'pending' }, { $set: { status: 'withdrawn' } }),
         AuthSession.updateMany({ user: rider._id, revokedAt: null }, { $set: { revokedAt: new Date() } }),
         NotificationSubscription.deleteMany({ user: rider._id }),
       ]);

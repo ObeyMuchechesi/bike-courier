@@ -71,3 +71,68 @@ test('keeps Nominatim as the no-key geocoding fallback', async (t) => {
   const results = await geo.search('Harare test nominatim fallback', { country: 'zw' });
   assert.deepEqual(results, [{ label: 'Harare, Zimbabwe', lat: -17.8, lng: 31.05 }]);
 });
+
+test('searches nearby Zimbabwe places through the free OpenStreetMap Overpass service', async (t) => {
+  restoreEnvironment(t);
+  delete process.env.GEOAPIFY_API_KEY;
+  global.fetch = async (url, options) => {
+    assert.equal(url, 'https://overpass-api.de/api/interpreter');
+    assert.equal(options.method, 'POST');
+    const body = new URLSearchParams(options.body);
+    assert.match(body.get('data'), /around:12000,-17\.8,31\.05/);
+    assert.match(body.get('data'), /"amenity"~/);
+    assert.match(body.get('data'), /out center 50;/);
+    return {
+      ok: true,
+      json: async () => ({
+        elements: [
+          {
+            type: 'node',
+            id: 123,
+            lat: -17.81,
+            lon: 31.06,
+            tags: { name: 'Cafe Example', amenity: 'cafe', 'addr:suburb': 'Avondale' },
+          },
+          {
+            type: 'way',
+            id: 456,
+            center: { lat: -17.82, lon: 31.07 },
+            tags: { name: 'Other Restaurant', amenity: 'restaurant' },
+          },
+        ],
+      }),
+    };
+  };
+
+  const results = await geo.nearbyPlaces({
+    lat: -17.8,
+    lng: 31.05,
+    query: 'cafe',
+    type: 'restaurants',
+  });
+  assert.deepEqual(results, [
+    {
+      id: 'osm:node:123',
+      name: 'Cafe Example',
+      address: 'Avondale',
+      lat: -17.81,
+      lng: 31.06,
+    },
+  ]);
+});
+
+test('supports broad place searches without accepting a custom Overpass query', async (t) => {
+  restoreEnvironment(t);
+  delete process.env.GEOAPIFY_API_KEY;
+  global.fetch = async (_url, options) => {
+    const body = new URLSearchParams(options.body).get('data');
+    assert.match(body, /"shop"~/);
+    assert.doesNotMatch(body, /Mall.*\|\|/);
+    return { ok: true, json: async () => ({ elements: [] }) };
+  };
+
+  assert.deepEqual(
+    await geo.nearbyPlaces({ lat: -17.8, lng: 31.05, query: 'Mall||', type: 'places' }),
+    []
+  );
+});

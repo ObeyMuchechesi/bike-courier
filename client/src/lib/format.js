@@ -72,6 +72,7 @@ export const CATEGORY_OPTIONS = [
 
 export const statusLabel = {
   bidding: 'Taking bids',
+  expired: 'Bidding expired',
   assigned: 'Assigned',
   picked_up: 'Picked up',
   in_transit: 'On the way',
@@ -81,6 +82,7 @@ export const statusLabel = {
 
 export const statusTone = {
   bidding: 'emerald',
+  expired: 'slate',
   assigned: 'indigo',
   picked_up: 'amber',
   in_transit: 'amber',

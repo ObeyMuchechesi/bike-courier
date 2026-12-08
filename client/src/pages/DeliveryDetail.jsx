@@ -921,6 +921,11 @@ export default function DeliveryDetail() {
                   <Notice tone="error">This delivery was cancelled.</Notice>
                 </div>
               )}
+              {delivery.status === 'expired' && (
+                <div className="mt-4">
+                  <Notice tone="warning">The 15-minute bidding window ended. Post a new delivery to request fresh offers.</Notice>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1130,7 +1135,7 @@ export default function DeliveryDetail() {
                 </>
               )}
 
-              {assignedToMe && ['picked_up', 'in_transit'].includes(delivery.status) && (
+              {assignedToMe && delivery.status === 'in_transit' && (
                 <div className="space-y-3">
                   <label className="label" htmlFor="otp">
                     Handover code from the client

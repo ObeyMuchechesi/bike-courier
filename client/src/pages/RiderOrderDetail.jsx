@@ -75,7 +75,7 @@ export default function RiderOrderDetail() {
   const bidFee = fees?.bid ?? 0.05;
   const startingFare = delivery.startingFare ?? delivery.offeredAmount;
   const needsBidTopUp = !myBid && freeBidsLeft === 0 && wallet.balance < bidFee;
-  const canReviseOffer = delivery.status === 'bidding' && myBid?.status === 'pending';
+  const canReviseOffer = user.isAvailable && delivery.status === 'bidding' && myBid?.status === 'pending';
 
   const adjustBid = (change) => {
     setBidAmount((value) => {
@@ -114,6 +114,9 @@ export default function RiderOrderDetail() {
 
       <main className="mx-auto max-w-xl space-y-4 p-4">
         {error && <Notice tone="error">{error}</Notice>}
+        {!user.isAvailable && delivery.status === 'bidding' && (
+          <Notice tone="info">Go online from the rider dashboard before sending or updating an offer.</Notice>
+        )}
 
         <section className="rounded-3xl bg-white p-5 shadow-card">
           <div className="mb-5 flex items-start justify-between gap-4">
@@ -277,7 +280,7 @@ export default function RiderOrderDetail() {
         )}
       </main>
 
-      {delivery.status === 'bidding' && (!myBid || canReviseOffer) && (
+      {user.isAvailable && delivery.status === 'bidding' && (!myBid || canReviseOffer) && (
         <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-ink-100 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur">
           <div className={`mx-auto grid max-w-xl gap-3 ${startingFare != null && !myBid ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
             {!myBid && startingFare != null && (

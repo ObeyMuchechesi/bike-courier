@@ -7,6 +7,7 @@ const CAPACITIES = [2, 3, 5, 7, 10];
 
 export default function RiderCapability() {
   const { user, updateProfile } = useAuth();
+  const fleetManagesVehicle = Boolean(user.fleet && user.fleetVehicle && user.fleetStatus === 'active');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [form, setForm] = useState({
@@ -51,7 +52,7 @@ export default function RiderCapability() {
             value={form.vehicleType}
             onChange={(event) => save({ vehicleType: event.target.value })}
             className="input py-2"
-            disabled={busy}
+            disabled={busy || fleetManagesVehicle}
           >
             {['motorcycle', 'scooter', 'bicycle'].map((id) => (
               <option key={id} value={id}>
@@ -69,7 +70,7 @@ export default function RiderCapability() {
             value={form.carrierCapacityKg}
             onChange={(event) => save({ carrierCapacityKg: Number(event.target.value) })}
             className="input py-2"
-            disabled={busy}
+            disabled={busy || fleetManagesVehicle}
           >
             {CAPACITIES.map((kg) => (
               <option key={kg} value={kg}>
@@ -87,7 +88,7 @@ export default function RiderCapability() {
             checked={form.hasInsulatedBox}
             onChange={(event) => save({ hasInsulatedBox: event.target.checked })}
             className="h-4 w-4 rounded border-slate-300 text-emerald-600"
-            disabled={busy}
+            disabled={busy || fleetManagesVehicle}
           />
           Insulated delivery box (food and medicine)
         </label>
@@ -103,6 +104,11 @@ export default function RiderCapability() {
         </label>
       </div>
 
+      {fleetManagesVehicle && (
+        <p className="mt-3 text-xs text-slate-500">
+          Your fleet manager controls the assigned bike and its capacity.
+        </p>
+      )}
       {message && <p className="mt-3 text-xs text-emerald-700">{message}</p>}
     </div>
   );

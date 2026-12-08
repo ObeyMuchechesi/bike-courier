@@ -57,10 +57,12 @@ const deliveryRequestSchema = new mongoose.Schema(
     finalAmount: { type: Number, min: 0 },
     status: {
       type: String,
-      enum: ['bidding', 'assigned', 'picked_up', 'in_transit', 'delivered', 'cancelled'],
+      enum: ['bidding', 'expired', 'assigned', 'picked_up', 'in_transit', 'delivered', 'cancelled'],
       default: 'bidding',
       index: true,
     },
+    biddingEndsAt: Date,
+    expiredAt: Date,
     assignedRider: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     assignedFleet: { type: mongoose.Schema.Types.ObjectId, ref: 'Fleet', index: true },
     assignedVehicle: { type: mongoose.Schema.Types.ObjectId, ref: 'FleetVehicle' },
@@ -71,6 +73,7 @@ const deliveryRequestSchema = new mongoose.Schema(
     otpIssuedAt: Date,
     otpConfirmedAt: Date,
     otpAttempts: { type: Number, default: 0 },
+    otpLockedUntil: Date,
     lastRiderLocation: {
       type: new mongoose.Schema(
         {
@@ -177,6 +180,8 @@ deliveryRequestSchema.methods.toPublic = function toPublic({ unlocked = false, v
     offeredAmount: this.offeredAmount ?? null,
     finalAmount: this.finalAmount ?? null,
     status: this.status,
+    biddingEndsAt: this.biddingEndsAt || null,
+    expiredAt: this.expiredAt || null,
     bidCount: this.bidCount || 0,
     unlocked: seeAll,
     assignedRider: this.assignedRider?._id
@@ -200,7 +205,7 @@ deliveryRequestSchema.methods.toPublic = function toPublic({ unlocked = false, v
       : this.client || null,
     pickupPhoto: this.pickupPhoto || null,
     dropoffPhoto: this.dropoffPhoto || null,
-    otp: isOwner && this.otpIssuedAt && liveStates.includes(this.status) ? otpFor(this._id) : null,
+    otp: isOwner && liveStates.includes(this.status) ? otpFor(this._id) : null,
     tracking: showTracking
       ? {
           lat: coords[1],

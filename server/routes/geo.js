@@ -17,6 +17,28 @@ router.get('/search', auth('client'), async (req, res, next) => {
   }
 });
 
+router.get('/places', auth('client'), async (req, res, next) => {
+  try {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return res.status(400).json({ error: 'BAD_COORDINATES', message: 'Choose a location to search nearby outlets.' });
+    }
+
+    const results = await geo.nearbyPlaces({
+      lat,
+      lng,
+      query: req.query.q,
+      type: String(req.query.type || 'restaurants'),
+      limit: Math.min(20, Number(req.query.limit) || 10),
+      radiusMeters: Math.min(20000, Number(req.query.radiusMeters) || 12000),
+    });
+    res.json({ results });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/outlets', auth('client'), async (req, res, next) => {
   try {
     const lat = Number(req.query.lat);

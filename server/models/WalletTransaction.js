@@ -18,6 +18,14 @@ const walletTransactionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+walletTransactionSchema.index(
+  { provider: 1, type: 1, reference: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { provider: 'paynow', type: 'topup', reference: { $type: 'string' } },
+  }
+);
+
 walletTransactionSchema.methods.toPublic = function toPublic() {
   return {
     _id: this._id,

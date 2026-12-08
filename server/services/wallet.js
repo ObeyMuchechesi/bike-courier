@@ -11,11 +11,11 @@ const httpError = (status, code, message) => {
 
 const currencyOf = () => process.env.CURRENCY || 'USD';
 
-const ensureWallet = async (userId) =>
+const ensureWallet = async (userId, session) =>
   Wallet.findOneAndUpdate(
     { user: userId },
     { $setOnInsert: { balance: 0, currency: currencyOf() } },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, new: true, setDefaultsOnInsert: true, session }
   );
 
 /**
@@ -23,10 +23,10 @@ const ensureWallet = async (userId) =>
  * balance below zero; rounding happens inside the update so the stored value
  * never drifts by floating point cents.
  */
-const debit = async (userId, amount, type, { reference, description, provider = 'system' } = {}) => {
+const debit = async (userId, amount, type, { reference, description, provider = 'system', session } = {}) => {
   const value = round2(amount);
-  await ensureWallet(userId);
-  if (value <= 0) return ensureWallet(userId);
+  await ensureWallet(userId, session);
+  if (value <= 0) return ensureWallet(userId, session);
 
   const wallet = await Wallet.findOneAndUpdate(
     { user: userId, balance: { $gte: value } },
@@ -38,14 +38,14 @@ const debit = async (userId, amount, type, { reference, description, provider = 
         },
       },
     ],
-    { new: true }
+    { new: true, session }
   );
 
   if (!wallet) {
     throw httpError(402, 'INSUFFICIENT_BALANCE', 'Your wallet balance is too low. Top up to continue.');
   }
 
-  await WalletTransaction.create({
+  await WalletTransaction.create([{
     wallet: wallet._id,
     user: userId,
     amount: -value,
@@ -54,14 +54,26 @@ const debit = async (userId, amount, type, { reference, description, provider = 
     reference,
     description,
     provider,
-  });
+  }], { session });
 
   return wallet;
 };
 
-const credit = async (userId, amount, type, { reference, description, provider = 'system' } = {}) => {
+const credit = async (userId, amount, type, { reference, description, provider = 'system', session } = {}) => {
   const value = round2(amount);
-  if (!(value > 0)) return ensureWallet(userId);
+  if (!(value > 0)) return ensureWallet(userId, session);
+
+  if (provider === 'paynow' && type === 'topup' && reference) {
+    const query = WalletTransaction.findOne({
+      user: userId,
+      provider,
+      type,
+      reference,
+    });
+    if (session) query.session(session);
+    const existing = await query;
+    if (existing) return ensureWallet(userId, session);
+  }
 
   const wallet = await Wallet.findOneAndUpdate(
     { user: userId },
@@ -74,10 +86,10 @@ const credit = async (userId, amount, type, { reference, description, provider =
         },
       },
     ],
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, new: true, setDefaultsOnInsert: true, session }
   );
 
-  await WalletTransaction.create({
+  await WalletTransaction.create([{
     wallet: wallet._id,
     user: userId,
     amount: value,
@@ -86,7 +98,7 @@ const credit = async (userId, amount, type, { reference, description, provider =
     reference,
     description,
     provider,
-  });
+  }], { session });
 
   return wallet;
 };
@@ -100,9 +112,9 @@ const balanceOf = async (userId) => {
  * Platform charges that may take the balance below zero (e.g. the commission on
  * a completed delivery). Ordinary purchases must use debit(), which refuses.
  */
-const charge = async (userId, amount, type, { reference, description, provider = 'system' } = {}) => {
+const charge = async (userId, amount, type, { reference, description, provider = 'system', session } = {}) => {
   const value = round2(amount);
-  if (!(value > 0)) return ensureWallet(userId);
+  if (!(value > 0)) return ensureWallet(userId, session);
 
   const wallet = await Wallet.findOneAndUpdate(
     { user: userId },
@@ -115,10 +127,10 @@ const charge = async (userId, amount, type, { reference, description, provider =
         },
       },
     ],
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, new: true, setDefaultsOnInsert: true, session }
   );
 
-  await WalletTransaction.create({
+  await WalletTransaction.create([{
     wallet: wallet._id,
     user: userId,
     amount: -value,
@@ -127,7 +139,7 @@ const charge = async (userId, amount, type, { reference, description, provider =
     reference,
     description,
     provider,
-  });
+  }], { session });
 
   return wallet;
 };

@@ -214,6 +214,17 @@ router.patch('/me', auth(), async (req, res, next) => {
     const { name, phone, vehicleType, carrierCapacityKg, hasInsulatedBox, hasPhoneMount, isAvailable, returnTripEnabled, location } =
       req.body || {};
     const user = req.user;
+    const fleetManagesVehicle =
+      user.role === 'rider' && user.fleet && user.fleetVehicle && user.fleetStatus === 'active';
+    if (
+      fleetManagesVehicle &&
+      [vehicleType, carrierCapacityKg, hasInsulatedBox].some((value) => value !== undefined)
+    ) {
+      const error = new Error('Your fleet manager controls the assigned bike and its capacity.');
+      error.status = 403;
+      error.code = 'FLEET_VEHICLE_MANAGED';
+      throw error;
+    }
 
     if (name !== undefined) {
       const clean = String(name).trim();
@@ -242,7 +253,9 @@ router.patch('/me', auth(), async (req, res, next) => {
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
         throw badRequest('That location could not be read.');
       }
-      user.location = { type: 'Point', coordinates: [lng, lat], updatedAt: new Date() };
+      const locationUpdatedAt = new Date();
+      user.location = { type: 'Point', coordinates: [lng, lat], updatedAt: locationUpdatedAt };
+      user.lastLocationUpdate = locationUpdatedAt;
     }
 
     await user.save();

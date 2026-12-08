@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import BidModal from '../components/BidModal';
@@ -34,17 +34,26 @@ export default function RiderJobs() {
   const [bidJob, setBidJob] = useState(null);
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState('');
+  const requestInFlight = useRef(false);
 
-  const locKey = user?.location ? `${user.location.lat},${user.location.lng}` : 'none';
-  const position = user?.location
+  const locationAge = user?.lastLocationUpdate
+    ? Date.now() - new Date(user.lastLocationUpdate).getTime()
+    : Infinity;
+  const hasRecentLocation = Boolean(user?.location) && locationAge < 15 * 60 * 1000;
+  const locKey = hasRecentLocation
+    ? `${user.location.lat},${user.location.lng}:${user.lastLocationUpdate}`
+    : 'none';
+  const position = hasRecentLocation
     ? { lat: Number(user.location.lat), lng: Number(user.location.lng) }
     : null;
 
   const load = useCallback(async () => {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     try {
       setError('');
       const params = { radiusKm: radius };
-      if (user.location) {
+      if (hasRecentLocation) {
         params.lat = user.location.lat;
         params.lng = user.location.lng;
       }
@@ -58,16 +67,26 @@ export default function RiderJobs() {
       setError(errorMessage(err, 'Could not load live jobs.'));
     } finally {
       setLoading(false);
+      requestInFlight.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [radius, locKey]);
 
   useEffect(() => {
     load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') load();
-    }, 12000);
-    return () => clearInterval(timer);
+    const refreshWhenActive = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) load();
+    };
+    const timer = setInterval(refreshWhenActive, 6000);
+    window.addEventListener('focus', refreshWhenActive);
+    window.addEventListener('online', refreshWhenActive);
+    document.addEventListener('visibilitychange', refreshWhenActive);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshWhenActive);
+      window.removeEventListener('online', refreshWhenActive);
+      document.removeEventListener('visibilitychange', refreshWhenActive);
+    };
   }, [load]);
 
   const markers = useMemo(() => {
@@ -156,7 +175,11 @@ export default function RiderJobs() {
               {loading ? 'Finding deliveries…' : `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} nearby`}
             </p>
             <p className="truncate text-[11px] text-gray-400">
-              {position ? `Within ${radius} km of you` : 'Share your location for closer jobs'}
+              {position
+                ? `Within ${radius} km of you`
+                : user.location
+                  ? 'Saved location is old; share your current location'
+                  : 'Share your location for closer jobs'}
             </p>
           </div>
 

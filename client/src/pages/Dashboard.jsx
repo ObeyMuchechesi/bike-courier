@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import BidModal from '../components/BidModal';
@@ -102,10 +102,15 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [bidJob, setBidJob] = useState(null);
+  const requestInFlight = useRef(false);
 
-  const locationKey = user?.location ? `${user.location.lat},${user.location.lng}` : 'none';
+  const locationKey = user?.location
+    ? `${user.location.lat},${user.location.lng}:${user.lastLocationUpdate || ''}`
+    : 'none';
 
   const load = useCallback(async () => {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     try {
       setError('');
       if (user.role === 'admin') {
@@ -115,7 +120,12 @@ export default function Dashboard() {
         const { data } = await api.get('/deliveries');
         setDeliveries(data.deliveries || []);
         if (user.role === 'rider') {
-          const params = user.location ? { lat: user.location.lat, lng: user.location.lng } : {};
+          const locationAge = user.lastLocationUpdate
+            ? Date.now() - new Date(user.lastLocationUpdate).getTime()
+            : Infinity;
+          const params = user.location && locationAge < 15 * 60 * 1000
+            ? { lat: user.location.lat, lng: user.location.lng }
+            : {};
           const { data: feed } = await api.get('/deliveries/nearby', { params });
           setNearby((feed.deliveries || []).slice(0, 3));
         }
@@ -124,12 +134,26 @@ export default function Dashboard() {
       setError(errorMessage(err, 'Could not load your dashboard.'));
     } finally {
       setLoading(false);
+      requestInFlight.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.role, locationKey]);
 
   useEffect(() => {
     load();
+    const refreshWhenActive = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) load();
+    };
+    const timer = setInterval(refreshWhenActive, 6000);
+    window.addEventListener('focus', refreshWhenActive);
+    window.addEventListener('online', refreshWhenActive);
+    document.addEventListener('visibilitychange', refreshWhenActive);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshWhenActive);
+      window.removeEventListener('online', refreshWhenActive);
+      document.removeEventListener('visibilitychange', refreshWhenActive);
+    };
   }, [load]);
 
   if (loading) return <Loader label="Loading your dashboard…" />;

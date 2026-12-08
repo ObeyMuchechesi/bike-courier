@@ -23,13 +23,69 @@ const MAX_PHOTO_BYTES = 400 * 1024;
 const MAX_LIVE_LOCATION_AGE_MS = 2 * 60 * 1000;
 const RETURN_TRIP_KM = 3;
 const BID_SLIDE_SECONDS = 30;
+const BID_WINDOW_MS = 15 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_LOCK_MS = 5 * 60 * 1000;
 const URGENCY_LEVELS = ['standard', 'urgent', 'express'];
+let lastBidExpiryCheck = 0;
 
 const fail = (status, code, message) => {
   const error = new Error(message);
   error.status = status;
   error.code = code;
   return error;
+};
+
+const isBiddingOpen = (delivery, now = Date.now()) => {
+  const deadline = delivery.biddingEndsAt
+    ? new Date(delivery.biddingEndsAt).getTime()
+    : new Date(delivery.createdAt).getTime() + BID_WINDOW_MS;
+  return Number.isFinite(deadline) && deadline > now;
+};
+
+const expireBiddingRequests = async () => {
+  const nowMs = Date.now();
+  if (nowMs - lastBidExpiryCheck < 30000) return;
+  lastBidExpiryCheck = nowMs;
+
+  const now = new Date(nowMs);
+  const cutoff = new Date(nowMs - BID_WINDOW_MS);
+  const expired = await DeliveryRequest.find({
+    status: 'bidding',
+    $or: [
+      { biddingEndsAt: { $lte: now } },
+      { biddingEndsAt: { $exists: false }, createdAt: { $lte: cutoff } },
+    ],
+  }).select('_id').lean();
+  if (!expired.length) return;
+
+  const ids = expired.map((delivery) => delivery._id);
+  await DeliveryRequest.updateMany(
+    { _id: { $in: ids }, status: 'bidding' },
+    { $set: { status: 'expired', expiredAt: now } }
+  );
+  await Bid.updateMany(
+    { deliveryRequest: { $in: ids }, status: 'pending' },
+    { $set: { status: 'rejected' } }
+  );
+};
+
+const expireDeliveryIfNeeded = async (delivery) => {
+  if (delivery.status !== 'bidding' || isBiddingOpen(delivery)) return false;
+  const now = new Date();
+  const expired = await DeliveryRequest.findOneAndUpdate(
+    { _id: delivery._id, status: 'bidding' },
+    { $set: { status: 'expired', expiredAt: now } },
+    { new: true }
+  );
+  if (!expired) return delivery.status !== 'bidding';
+  await Bid.updateMany(
+    { deliveryRequest: delivery._id, status: 'pending' },
+    { $set: { status: 'rejected' } }
+  );
+  delivery.status = 'expired';
+  delivery.expiredAt = now;
+  return true;
 };
 
 const parsePoint = (value) => {
@@ -78,8 +134,9 @@ const bidView = (bid) =>
   bid ? { _id: bid._id, amount: bid.amount, etaMinutes: bid.etaMinutes ?? null, status: bid.status } : null;
 
 const clientBid = async (deliveryId, bidId, clientId) => {
-  const job = await DeliveryRequest.exists({ _id: deliveryId, client: clientId });
+  const job = await DeliveryRequest.findOne({ _id: deliveryId, client: clientId });
   if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+  if (await expireDeliveryIfNeeded(job)) throw fail(409, 'BIDDING_CLOSED', 'Bidding has closed on this delivery.');
   const bid = await Bid.findOne({ _id: bidId, deliveryRequest: deliveryId, status: 'pending' });
   if (!bid) throw fail(404, 'NOT_FOUND', 'That bid is no longer available.');
   return bid;
@@ -201,6 +258,7 @@ router.post('/', auth('client'), async (req, res, next) => {
       estimatedMinutes: route.minutes,
       distanceSource: route.source,
       status: 'bidding',
+      biddingEndsAt: new Date(Date.now() + BID_WINDOW_MS),
     });
 
     await delivery.populate('client', 'name rating phone');
@@ -216,12 +274,20 @@ router.post('/', auth('client'), async (req, res, next) => {
 // Job feed: bidding jobs the rider can actually carry, near the rider.
 router.get('/nearby', auth('rider'), async (req, res, next) => {
   try {
+    await expireBiddingRequests();
     const point = parsePoint(req.query);
     const radius = Math.min(50, Math.max(1, Number(req.query.radiusKm) || fees().defaultRadiusKm));
     const rider = req.user;
     const capacity = rider.carrierCapacityKg || 5;
 
-    const live = { status: 'bidding' };
+    const now = new Date();
+    const live = {
+      status: 'bidding',
+      $or: [
+        { biddingEndsAt: { $gt: now } },
+        { biddingEndsAt: { $exists: false }, createdAt: { $gt: new Date(now.getTime() - BID_WINDOW_MS) } },
+      ],
+    };
     const capable = [
       { $or: [{ weightKg: { $exists: false } }, { weightKg: { $lte: capacity } }] },
     ];
@@ -325,6 +391,7 @@ router.get('/active/mine', auth('rider'), async (req, res, next) => {
 // My deliveries (client: posted; rider: bid on or assigned; admin: recent).
 router.get('/', auth(), async (req, res, next) => {
   try {
+    await expireBiddingRequests();
     const user = req.user;
     let filter = {};
 
@@ -371,10 +438,12 @@ router.get('/', auth(), async (req, res, next) => {
 
 router.get('/:id', auth(), async (req, res, next) => {
   try {
+    await expireBiddingRequests();
     const job = await DeliveryRequest.findById(req.params.id)
       .populate('client', 'name rating phone')
       .populate('assignedRider', 'name phone vehicleType rating totalDeliveries');
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+    await expireDeliveryIfNeeded(job);
 
     const user = req.user;
     const isOwner = String(job.client?._id) === String(user._id);
@@ -457,6 +526,7 @@ router.patch('/:id', auth('client'), async (req, res, next) => {
   try {
     const job = await DeliveryRequest.findOne({ _id: req.params.id, client: req.user._id });
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+    await expireDeliveryIfNeeded(job);
     if (job.status !== 'bidding') {
       throw fail(409, 'LOCKED', 'Only deliveries still taking bids can be changed.');
     }
@@ -492,6 +562,7 @@ router.post('/:id/unlock', auth('rider'), async (req, res, next) => {
   try {
     const job = await DeliveryRequest.findById(req.params.id).populate('client', 'name rating phone');
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+    await expireDeliveryIfNeeded(job);
     if (!['bidding', 'assigned'].includes(job.status)) {
       throw fail(409, 'CLOSED', 'This delivery is no longer open.');
     }
@@ -542,8 +613,12 @@ router.post('/:id/unlock', auth('rider'), async (req, res, next) => {
 // Place a bid. New riders get their first bids free; after that the fee is debited first.
 router.post('/:id/bids', auth('rider'), async (req, res, next) => {
   try {
+    if (!req.user.isAvailable) {
+      throw fail(409, 'RIDER_OFFLINE', 'Go online before sending an offer.');
+    }
     const job = await DeliveryRequest.findById(req.params.id);
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+    await expireDeliveryIfNeeded(job);
     if (job.status !== 'bidding') {
       throw fail(409, 'BIDDING_CLOSED', 'Bidding has closed on this delivery.');
     }
@@ -623,8 +698,12 @@ router.post('/:id/bids', auth('rider'), async (req, res, next) => {
 
 router.put('/:id/bids/:bidId', auth('rider'), async (req, res, next) => {
   try {
+    if (!req.user.isAvailable) {
+      throw fail(409, 'RIDER_OFFLINE', 'Go online before updating an offer.');
+    }
     const job = await DeliveryRequest.findById(req.params.id);
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+    await expireDeliveryIfNeeded(job);
     if (job.status !== 'bidding') {
       throw fail(409, 'BIDDING_CLOSED', 'This delivery is no longer accepting offer changes.');
     }
@@ -693,6 +772,7 @@ router.delete('/:id/bids/:bidId', auth('rider'), async (req, res, next) => {
 // Client reviews every bid on their delivery.
 router.get('/:id/bids', auth('client', 'admin'), async (req, res, next) => {
   try {
+    await expireBiddingRequests();
     const filter = req.user.role === 'admin' ? { _id: req.params.id } : { _id: req.params.id, client: req.user._id };
     const job = await DeliveryRequest.findOne(filter).populate('client', 'name rating phone');
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
@@ -710,6 +790,7 @@ router.get('/:id/bids', auth('client', 'admin'), async (req, res, next) => {
 // FIFO presentation queue for the client's 30-second rider carousel.
 router.get('/:id/queue', auth('client'), async (req, res, next) => {
   try {
+    await expireBiddingRequests();
     const job = await DeliveryRequest.findOne({ _id: req.params.id, client: req.user._id });
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
 
@@ -763,9 +844,12 @@ router.post('/:id/bids/:bidId/skip', auth('client'), async (req, res, next) => {
 // Client accepts a bid: conditional update makes the award race-safe.
 router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) => {
   try {
+    await expireBiddingRequests();
     const job = await DeliveryRequest.findOne({ _id: req.params.id, client: req.user._id });
     if (!job) throw fail(404, 'NOT_FOUND', 'That delivery no longer exists.');
+    await expireDeliveryIfNeeded(job);
     if (job.status !== 'bidding') throw fail(409, 'LOCKED', 'This delivery is already assigned.');
+    if (!isBiddingOpen(job)) throw fail(409, 'BIDDING_CLOSED', 'The bidding window has expired.');
 
     const bid = await Bid.findOne({
       _id: req.params.bidId,
@@ -773,9 +857,17 @@ router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) =>
       status: 'pending',
     }).populate(
       'rider',
-      'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone fleet fleetVehicle fleetStatus'
+      'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone fleet fleetVehicle fleetStatus isBlocked'
     );
     if (!bid) throw fail(404, 'NOT_FOUND', 'That bid is no longer available.');
+    if (
+      !bid.rider ||
+      bid.rider.isBlocked ||
+      (bid.rider.fleet && bid.rider.fleetStatus !== 'active')
+    ) {
+      await Bid.updateOne({ _id: bid._id, status: 'pending' }, { $set: { status: 'withdrawn' } });
+      throw fail(409, 'RIDER_UNAVAILABLE', 'That rider is no longer available. Choose another offer.');
+    }
     const otherBids = await Bid.find({
       deliveryRequest: job._id,
       _id: { $ne: bid._id },
@@ -850,20 +942,69 @@ router.post('/:id/status', auth('rider'), async (req, res, next) => {
     if (next_ === 'picked_up' && job.status !== 'assigned') {
       throw fail(409, 'BAD_TRANSITION', 'This delivery is not ready for pickup.');
     }
-    if (next_ === 'in_transit' && !['assigned', 'picked_up'].includes(job.status)) {
+    if (next_ === 'in_transit' && job.status !== 'picked_up') {
       throw fail(409, 'BAD_TRANSITION', 'This delivery is not ready to start.');
     }
-    if (next_ === 'delivered' && !['assigned', 'picked_up', 'in_transit'].includes(job.status)) {
+    if (next_ === 'delivered' && job.status !== 'in_transit') {
       throw fail(409, 'BAD_TRANSITION', 'This delivery cannot be completed from its current state.');
     }
 
-    if (next_ === 'delivered' && job.otpIssuedAt) {
+    if (next_ === 'delivered') {
+      const now = new Date();
+      if (job.otpLockedUntil && job.otpLockedUntil > now) {
+        throw fail(429, 'OTP_LOCKED', 'Too many incorrect codes. Try again in a few minutes.');
+      }
       if (!otp.verify(job._id, req.body.otp)) {
-        job.otpAttempts = (job.otpAttempts || 0) + 1;
-        await job.save();
+        const expiredLock = {
+          $and: [
+            { $ne: [{ $ifNull: ['$otpLockedUntil', null] }, null] },
+            { $lte: ['$otpLockedUntil', now] },
+          ],
+        };
+        const nextAttempts = {
+          $add: [
+            { $cond: [expiredLock, 0, { $ifNull: ['$otpAttempts', 0] }] },
+            1,
+          ],
+        };
+        const recorded = await DeliveryRequest.findOneAndUpdate(
+          {
+            _id: job._id,
+            assignedRider: req.user._id,
+            status: job.status,
+            $or: [{ otpLockedUntil: null }, { otpLockedUntil: { $lte: now } }],
+          },
+          [
+            { $set: { otpAttempts: nextAttempts } },
+            {
+              $set: {
+                otpLockedUntil: {
+                  $cond: [
+                    { $gte: ['$otpAttempts', OTP_MAX_ATTEMPTS] },
+                    new Date(now.getTime() + OTP_LOCK_MS),
+                    { $cond: [expiredLock, null, '$otpLockedUntil'] },
+                  ],
+                },
+              },
+            },
+          ],
+          { new: true }
+        );
+        if (!recorded) {
+          const current = await DeliveryRequest.findById(job._id).select('otpLockedUntil status');
+          if (current?.otpLockedUntil > now) {
+            throw fail(429, 'OTP_LOCKED', 'Too many incorrect codes. Try again in a few minutes.');
+          }
+          throw fail(409, 'DELIVERY_CHANGED', 'This delivery changed state. Refresh and try again.');
+        }
+        if (recorded.otpLockedUntil > now) {
+          throw fail(429, 'OTP_LOCKED', 'Too many incorrect codes. Try again in a few minutes.');
+        }
         throw fail(400, 'BAD_OTP', 'Enter the 4-digit handover code from the client.');
       }
       job.otpConfirmedAt = new Date();
+      job.otpAttempts = 0;
+      job.otpLockedUntil = undefined;
     }
 
     job.status = next_;

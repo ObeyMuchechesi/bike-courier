@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../api/client';
 
 const currentLocation = () =>
@@ -17,28 +17,68 @@ const currentLocation = () =>
 export default function FoodOutletSearch({ location, onSelect }) {
   const [center, setCenter] = useState(location || null);
   const [query, setQuery] = useState('');
+  const [type, setType] = useState('restaurants');
   const [results, setResults] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const requestId = useRef(0);
+  const suppressSearch = useRef(false);
 
   useEffect(() => {
     if (location) setCenter(location);
   }, [location]);
 
-  const search = async () => {
+  const searchAt = useCallback(async (point, term = query, placeType = type) => {
+    const currentRequest = ++requestId.current;
     setBusy(true);
     setError('');
-    setResults([]);
     try {
-      const point = center || (await currentLocation());
-      setCenter(point);
-      const { data } = await api.get('/geo/outlets', {
-        params: { ...point, q: query.trim(), limit: 10 },
+      const { data } = await api.get('/geo/places', {
+        params: { ...point, q: term.trim(), type: placeType, radiusMeters: 12000, limit: 20 },
       });
+      if (currentRequest !== requestId.current) return;
       setResults(data.results || []);
-      if (!data.results?.length) setError('No nearby outlets found. Enter the outlet and address manually.');
+      if (!data.results?.length) setError('No nearby places found. Enter the outlet and address manually.');
     } catch (err) {
-      setError(errorMessage(err, 'Could not search nearby outlets. Enter the outlet manually.'));
+      if (currentRequest !== requestId.current) return;
+      setResults([]);
+      setError(errorMessage(err, 'Could not search nearby places. Enter the outlet and address manually.'));
+    } finally {
+      if (currentRequest === requestId.current) setBusy(false);
+    }
+  }, [query, type]);
+
+  useEffect(() => {
+    if (!center) return undefined;
+    if (suppressSearch.current) {
+      suppressSearch.current = false;
+      return undefined;
+    }
+    const timer = setTimeout(() => searchAt(center), query.trim().length ? 400 : 0);
+    return () => {
+      clearTimeout(timer);
+      requestId.current += 1;
+    };
+  }, [center, query, searchAt]);
+
+  useEffect(
+    () => () => {
+      requestId.current += 1;
+    },
+    []
+  );
+
+  const search = async () => {
+    setError('');
+    if (center) {
+      await searchAt(center);
+      return;
+    }
+    setBusy(true);
+    try {
+      setCenter(await currentLocation());
+    } catch (err) {
+      setError(errorMessage(err, err.message || 'Could not get your location.'));
     } finally {
       setBusy(false);
     }
@@ -46,12 +86,12 @@ export default function FoodOutletSearch({ location, onSelect }) {
 
   return (
     <div className="space-y-2 rounded-xl bg-slate-50 p-4">
-      <label className="label" htmlFor="food-outlet-search">
-        Find a nearby food outlet
+      <label className="label" htmlFor="nearby-place-search">
+        Search nearby restaurants and places
       </label>
-      <div className="flex gap-2">
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
         <input
-          id="food-outlet-search"
+          id="nearby-place-search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -61,33 +101,57 @@ export default function FoodOutletSearch({ location, onSelect }) {
             }
           }}
           className="input min-w-0"
-          placeholder="Search by restaurant or outlet name"
+          placeholder="Filter by name, e.g. pharmacy or restaurant"
           maxLength={80}
         />
-        <button type="button" onClick={search} disabled={busy} className="btn-ghost shrink-0">
-          {busy ? 'Searching…' : 'Search'}
-        </button>
+        <div className="flex gap-2">
+          <select
+            value={type}
+            onChange={(event) => setType(event.target.value)}
+            className="input min-w-0 flex-1 sm:w-36"
+            aria-label="Nearby place type"
+          >
+            <option value="restaurants">Restaurants</option>
+            <option value="pharmacies">Pharmacies</option>
+            <option value="shops">Shops</option>
+            <option value="places">All places</option>
+          </select>
+          <button type="button" onClick={search} disabled={busy} className="btn-ghost shrink-0">
+            {busy ? 'Searching…' : center ? 'Refresh' : 'Find nearby'}
+          </button>
+        </div>
       </div>
       <p className="text-xs text-slate-500">
-        Search is based on your saved or current location and may not list every Zimbabwe outlet. You can enter
-        any outlet and branch manually below.
+        Free OpenStreetMap lookup within 12 km. ©{' '}
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noreferrer"
+          className="underline"
+        >
+          OpenStreetMap contributors
+        </a>
+        . Zimbabwe place coverage and opening details depend on community mapping; this is not live menu or stock
+        availability.
       </p>
       {error && <p role="status" className="text-xs text-amber-800">{error}</p>}
       {results.length > 0 && (
         <ul className="max-h-56 divide-y divide-slate-200 overflow-y-auto rounded-lg bg-white ring-1 ring-slate-200">
-          {results.map((outlet) => (
-            <li key={outlet.id}>
+          {results.map((place) => (
+            <li key={place.id}>
               <button
                 type="button"
                 onClick={() => {
-                  onSelect(outlet);
+                  onSelect(place);
+                  requestId.current += 1;
+                  suppressSearch.current = true;
                   setResults([]);
-                  setQuery(outlet.name);
+                  setQuery(place.name);
                 }}
                 className="w-full px-3 py-2.5 text-left hover:bg-emerald-50"
               >
-                <span className="block text-sm font-semibold text-slate-900">{outlet.name}</span>
-                {outlet.address && <span className="block text-xs text-slate-500">{outlet.address}</span>}
+                <span className="block text-sm font-semibold text-slate-900">{place.name}</span>
+                {place.address && <span className="block text-xs text-slate-500">{place.address}</span>}
               </button>
             </li>
           ))}

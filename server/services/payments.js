@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const Payment = require('../models/Payment');
 const paynow = require('./paynow');
 const wallet = require('./wallet');
@@ -30,19 +31,38 @@ const activatePayment = async (payment, { paynowReference, note } = {}) => {
   if (!payment) return null;
   if (payment.status === 'paid') return payment;
 
-  payment.status = 'paid';
-  payment.paidAt = new Date();
-  if (paynowReference) payment.paynowReference = paynowReference;
-  if (note) payment.notes = note;
-  await payment.save();
+  const session = await mongoose.startSession();
+  let activated = null;
+  try {
+    await session.withTransaction(async () => {
+      const updates = {
+        status: 'paid',
+        paidAt: new Date(),
+      };
+      if (paynowReference) updates.paynowReference = paynowReference;
+      if (note) updates.notes = note;
 
-  await wallet.credit(payment.user, payment.amount, 'topup', {
-    reference: payment.reference,
-    description: `Wallet top-up (${payment.method})`,
-    provider: 'paynow',
-  });
+      activated = await Payment.findOneAndUpdate(
+        { _id: payment._id, status: 'pending' },
+        { $set: updates },
+        { new: true, session }
+      );
+      if (!activated) {
+        activated = await Payment.findById(payment._id).session(session);
+        return;
+      }
 
-  return payment;
+      await wallet.credit(activated.user, activated.amount, 'topup', {
+        reference: activated.reference,
+        description: `Wallet top-up (${activated.method})`,
+        provider: 'paynow',
+        session,
+      });
+    });
+    return activated || payment;
+  } finally {
+    await session.endSession();
+  }
 };
 
 const createTopup = async ({ user, amount, method, phone }) => {
