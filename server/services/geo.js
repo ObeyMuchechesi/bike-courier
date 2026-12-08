@@ -1,6 +1,9 @@
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
+const GEOAPIFY = 'https://api.geoapify.com/v1/geocode';
 const cache = new Map();
 const TTL_MS = 10 * 60 * 1000;
+
+const geoapifyKey = () => process.env.GEOAPIFY_API_KEY?.trim();
 
 const headers = () => ({
   'User-Agent': process.env.NOMINATIM_USER_AGENT || 'BikeCourier/1.0 (delivery marketplace)',
@@ -26,7 +29,31 @@ const search = async (query, { limit = 5, country = 'zw' } = {}) => {
   const q = String(query || '').trim();
   if (q.length < 3) return [];
 
-  return cached(`s:${country}:${limit}:${q}`, async () => {
+  const apiKey = geoapifyKey();
+  return cached(`s:${apiKey ? 'geoapify' : 'nominatim'}:${country}:${limit}:${q}`, async () => {
+    if (apiKey) {
+      const params = new URLSearchParams({
+        text: q,
+        filter: `countrycode:${country}`,
+        limit: String(limit),
+        apiKey,
+      });
+      const body = await getJson(`${GEOAPIFY}/autocomplete?${params}`);
+      return (Array.isArray(body?.features) ? body.features : [])
+        .map((feature) => {
+          const properties = feature?.properties || {};
+          const coordinates = feature?.geometry?.coordinates || [];
+          const label =
+            properties.formatted ||
+            [properties.address_line1, properties.address_line2].filter(Boolean).join(', ') ||
+            properties.name;
+          const lat = Number(properties.lat ?? coordinates[1]);
+          const lng = Number(properties.lon ?? coordinates[0]);
+          return label && Number.isFinite(lat) && Number.isFinite(lng) ? { label, lat, lng } : null;
+        })
+        .filter(Boolean);
+    }
+
     const params = new URLSearchParams({
       q,
       format: 'jsonv2',
@@ -49,6 +76,19 @@ const reverse = async (rawLat, rawLng) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
     throw Object.assign(new Error('lat and lng must be numbers'), { status: 400 });
   }
+  const apiKey = geoapifyKey();
+  if (apiKey) {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lng),
+      apiKey,
+    });
+    return cached(`r:geoapify:${lat.toFixed(4)}:${lng.toFixed(4)}`, async () => {
+      const body = await getJson(`${GEOAPIFY}/reverse?${params}`);
+      return body?.features?.[0]?.properties?.formatted || '';
+    });
+  }
+
   const params = new URLSearchParams({
     lat: String(lat),
     lon: String(lng),

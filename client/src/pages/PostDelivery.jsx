@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import AddressPicker from '../components/AddressPicker';
 import { Notice, PageHeader } from '../components/ui';
 import { CATEGORY_OPTIONS, duration, km, money } from '../lib/format';
 
+const MapCanvas = lazy(() => import('../components/MapCanvas'));
 const emptyStop = { address: '', lat: null, lng: null };
 const MAX_WEIGHT_KG = 10;
 
@@ -33,6 +34,23 @@ export default function PostDelivery() {
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const mapMarkers = [];
+  if (
+    pickup.lat != null &&
+    pickup.lng != null &&
+    Number.isFinite(Number(pickup.lat)) &&
+    Number.isFinite(Number(pickup.lng))
+  ) {
+    mapMarkers.push({ id: 'pickup', lat: Number(pickup.lat), lng: Number(pickup.lng), tone: 'brand', label: 'P' });
+  }
+  if (
+    dropoff.lat != null &&
+    dropoff.lng != null &&
+    Number.isFinite(Number(dropoff.lat)) &&
+    Number.isFinite(Number(dropoff.lng))
+  ) {
+    mapMarkers.push({ id: 'dropoff', lat: Number(dropoff.lat), lng: Number(dropoff.lng), tone: 'rose', label: 'D' });
+  }
 
   useEffect(() => {
     if (pickup.lat == null || dropoff.lat == null) {
@@ -266,6 +284,21 @@ export default function PostDelivery() {
             onChange={setDropoff}
             placeholder="Search the dropoff address"
           />
+          {mapMarkers.length > 0 && (
+            <div className="overflow-hidden rounded-2xl ring-1 ring-slate-200">
+              <Suspense fallback={<div className="h-[240px] w-full bg-slate-100" />}>
+                <MapCanvas markers={mapMarkers} height={240} zoom={14} />
+              </Suspense>
+              <div className="flex gap-4 bg-white px-3 py-2 text-[11px] text-slate-500">
+                {mapMarkers.some((marker) => marker.id === 'pickup') && (
+                  <span><strong className="text-brand-600">P</strong> Pickup pin</span>
+                )}
+                {mapMarkers.some((marker) => marker.id === 'dropoff') && (
+                  <span><strong className="text-rose-600">D</strong> Drop-off pin</span>
+                )}
+              </div>
+            </div>
+          )}
           {quote && (
             <div className="rounded-xl bg-slate-50 p-4 text-sm text-slate-700">
               <p className="font-semibold text-slate-900">

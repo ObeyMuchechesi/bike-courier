@@ -22,6 +22,7 @@ Set these on the Vercel project (Production and Preview):
 | `OTP_SECRET` | long random string | Handover codes; falls back to `JWT_SECRET` |
 | `OSRM_URL` | `https://router.project-osrm.org` | Optional routing server; straight-line estimate if unset or down |
 | `ORS_API_KEY` | OpenRouteService API key | Optional; enables cycling-profile route geometry and turn instructions. Keep server-side only. |
+| `GEOAPIFY_API_KEY` | Geoapify API key | Optional; enables address autocomplete and reverse geocoding. Keep server-side only. |
 | `PAYNOW_INTEGRATION_ID` | supplied by PayNow | Leave empty to pause top-ups |
 | `PAYNOW_INTEGRATION_KEY` | supplied by PayNow | |
 | `PAYNOW_AUTHEMAIL` | merchant email | Only for PayNow test integrations |

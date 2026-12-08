@@ -13,14 +13,22 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
   const timer = useRef(null);
+  const searchRequest = useRef(0);
 
   useEffect(() => {
     setQuery(value?.address || '');
   }, [value?.address]);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      searchRequest.current += 1;
+    },
+    []
+  );
 
   const search = (text) => {
+    const requestId = ++searchRequest.current;
     setQuery(text);
     setError('');
     onChange({ address: text, lat: null, lng: null });
@@ -29,6 +37,7 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
 
     if (text.trim().length < 3) {
       setResults([]);
+      setBusy(false);
       return;
     }
 
@@ -36,18 +45,28 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
       setBusy(true);
       try {
         const { data } = await api.get('/geo/search', { params: { q: text } });
+        if (requestId !== searchRequest.current) return;
+        if (data.warning) {
+          setResults([]);
+          setError('Address search is temporarily unavailable. Try again or use your location.');
+          return;
+        }
         setResults(data.results || []);
         if (!data.results?.length) setError('No matches. Try a suburb or landmark.');
       } catch {
+        if (requestId !== searchRequest.current) return;
         setResults([]);
         setError('Address search is unavailable right now. Share your location instead.');
       } finally {
-        setBusy(false);
+        if (requestId === searchRequest.current) setBusy(false);
       }
     }, 450);
   };
 
   const choose = (result) => {
+    searchRequest.current += 1;
+    clearTimeout(timer.current);
+    setBusy(false);
     onChange({ address: result.label, lat: result.lat, lng: result.lng });
     setQuery(result.label);
     setResults([]);
@@ -55,6 +74,9 @@ export default function AddressPicker({ label, value, onChange, placeholder, hin
   };
 
   const useGps = () => {
+    searchRequest.current += 1;
+    clearTimeout(timer.current);
+    setBusy(false);
     if (!navigator.geolocation) {
       setError('This browser cannot share a location.');
       return;

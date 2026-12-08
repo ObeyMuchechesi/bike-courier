@@ -74,9 +74,9 @@ npm run test:api                  # API defaults to http://localhost:5000/api
 
 ## Address search
 
-Pickup/dropoff addresses are geocoded through OpenStreetMap's Nominatim, proxied by the API
-(`/api/geo/search`). No API key is needed. The "Use my location" button reads the device GPS
-and reverse-geocodes it. Respect Nominatim's usage policy if you swap in a larger volume.
+Pickup/dropoff autocomplete and reverse geocoding are proxied by the API (`/api/geo/search` and
+`/api/geo/reverse`). Configure `GEOAPIFY_API_KEY` for Geoapify; without it, the API falls back to
+OpenStreetMap's Nominatim. The "Use my location" button reads device GPS and reverse-geocodes it.
 
 ## Payments
 
