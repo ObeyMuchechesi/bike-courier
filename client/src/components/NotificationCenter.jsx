@@ -13,7 +13,7 @@ export default function NotificationCenter() {
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [pushConfigured, setPushConfigured] = useState(false);
+  const [pushConfigured, setPushConfigured] = useState(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -73,8 +73,23 @@ export default function NotificationCenter() {
           const { onMessage } = await import('firebase/messaging');
           if (!active) return;
           unsubscribe = onMessage(messaging, (payload) => {
-            setNotice(payload.notification?.title || 'You have a new notification.');
+            const title = payload.notification?.title || 'You have a new notification.';
+            const body = payload.notification?.body || '';
+            const url = payload.data?.url || '/';
+            setNotice(title);
             load();
+            if ('Notification' in window && window.Notification.permission === 'granted') {
+              navigator.serviceWorker.ready
+                .then((registration) =>
+                  registration.showNotification(title, {
+                    body,
+                    icon: '/icons/icon-192.png',
+                    badge: '/icons/icon-96.png',
+                    data: { url },
+                  })
+                )
+                .catch((err) => console.error('Could not display a foreground push notification.', err));
+            }
           });
         }
       } catch (err) {
@@ -191,8 +206,13 @@ export default function NotificationCenter() {
           <div className={`space-y-2 border-t p-3 ${darkTheme ? 'border-white/10' : 'border-slate-100'}`}>
             {error && <Notice tone="error">{error}</Notice>}
             {notice && <Notice tone="success">{notice}</Notice>}
+            {(pushConfigured === false || !vapidKey) && (
+              <p className={`text-xs leading-relaxed ${mutedText}`}>
+                Phone alerts need Firebase Web Push configured on the server and the app. In-app alerts still work.
+              </p>
+            )}
             <button type="button" onClick={enablePush} disabled={pushBusy} className={`w-full rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50 ${darkTheme ? 'bg-white/10 text-gray-200 hover:bg-white/20' : 'bg-slate-100 text-slate-700'}`}>
-              {pushBusy ? 'Enabling…' : 'Enable browser notifications'}
+              {pushBusy ? 'Enabling…' : 'Enable phone notifications'}
             </button>
           </div>
         </div>

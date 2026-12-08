@@ -27,6 +27,8 @@ const MAX_LIVE_LOCATION_AGE_MS = 2 * 60 * 1000;
 const RETURN_TRIP_KM = 3;
 const BID_SLIDE_SECONDS = 30;
 const BID_WINDOW_MS = 15 * 60 * 1000;
+const RIDER_NOTIFICATION_MAX_RADIUS_KM = 50;
+const RECENT_RIDER_LOCATION_MS = 15 * 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_LOCK_MS = 5 * 60 * 1000;
 const URGENCY_LEVELS = ['standard', 'urgent', 'express'];
@@ -178,6 +180,48 @@ const clientBid = async (deliveryId, bidId, clientId) => {
   return bid;
 };
 
+const notifyEligibleRidersOfDelivery = async (delivery) => {
+  const capacityFilter = [
+    { carrierCapacityKg: { $gte: delivery.weightKg } },
+    { carrierCapacityKg: { $exists: false } },
+  ];
+  const riders = await User.find({
+    role: 'rider',
+    isAvailable: true,
+    isBlocked: { $ne: true },
+    fleetStatus: { $ne: 'inactive' },
+    'riderVerification.status': 'verified',
+    $and: [
+      { $or: capacityFilter },
+      ...(delivery.requiresInsulatedBag ? [{ hasInsulatedBox: true }] : []),
+    ],
+  })
+    .select('_id location lastLocationUpdate')
+    .lean();
+
+  const pickup = delivery.pickup.coordinates;
+  const now = Date.now();
+  const recipients = riders.filter((rider) => {
+    const locationTime = rider.lastLocationUpdate ? new Date(rider.lastLocationUpdate).getTime() : 0;
+    const recent = now - locationTime >= 0 && now - locationTime < RECENT_RIDER_LOCATION_MS;
+    const coordinates = rider.location?.coordinates;
+    if (!recent || !Array.isArray(coordinates) || coordinates.length !== 2) return true;
+    const distance = geo.haversineKm(coordinates, pickup);
+    return distance == null || distance <= RIDER_NOTIFICATION_MAX_RADIUS_KM;
+  });
+
+  await notifyUsers(
+    recipients.map((rider) => rider._id),
+    {
+      type: 'new_delivery',
+      title: 'New delivery available',
+      body: `A ${delivery.parcelCategory} delivery was posted in ${DeliveryRequest.areaOf(delivery.pickup.address)}. Tap to review and bid.`,
+      url: `/rider/jobs/${delivery._id}`,
+      data: { deliveryId: String(delivery._id) },
+    }
+  );
+};
+
 /** Riders only see exact addresses after spending an unlock. */
 const unlockedFor = async (riderId, deliveryIds) => {
   if (!riderId || !deliveryIds.length) return new Set();
@@ -325,6 +369,7 @@ router.post('/', auth('client'), async (req, res, next) => {
     });
 
     await delivery.populate('client', 'name rating phone');
+    await notifyEligibleRidersOfDelivery(delivery);
     res.status(201).json({
       delivery: delivery.toPublic({ viewer: req.user }),
       pricing: fare,

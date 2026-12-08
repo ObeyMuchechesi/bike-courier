@@ -88,7 +88,11 @@ available to the fleet owner.
 
 Sign-in persists across browser and PWA restarts until the user signs out or the account is disabled.
 The API uses short-lived access tokens with revocable refresh sessions; refresh secrets are stored hashed.
-In-app notifications are saved in MongoDB. Firebase Cloud Messaging adds browser push when configured.
+In-app notifications are saved in MongoDB. New deliveries notify online, verified riders whose bikes
+can carry the parcel and who are nearby (or have not shared a recent location). Firebase Cloud
+Messaging adds device-level push alerts when configured and enabled from the Notifications menu.
+Push can appear while the app is in the background; on iPhone/iPad, install the PWA to the Home
+Screen and use iOS 16.4 or newer.
 
 The supplied Firebase web-app config is included as the client default. Copy `client/.env.example`
 to `client/.env.local` to override it or configure the Web Push VAPID key for local development.
