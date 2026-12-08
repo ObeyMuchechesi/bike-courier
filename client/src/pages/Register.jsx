@@ -17,13 +17,21 @@ const roles = [
     body: 'Bid on nearby jobs using a prepaid wallet.',
     icon: '🛵',
   },
+  {
+    id: 'fleet_owner',
+    title: 'I manage a fleet',
+    body: 'Manage bikes, onboard riders and monitor team deliveries.',
+    icon: '🏍️',
+  },
 ];
 
 export default function Register() {
   const { register, fees } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const initialRole = searchParams.get('role') === 'rider' ? 'rider' : 'client';
+  const initialRole = ['rider', 'fleet_owner'].includes(searchParams.get('role'))
+    ? searchParams.get('role')
+    : 'client';
 
   const [form, setForm] = useState({
     role: initialRole,
@@ -31,6 +39,7 @@ export default function Register() {
     email: '',
     phone: '',
     password: '',
+    fleetName: '',
     vehicleType: 'motorcycle',
     carrierCapacityKg: 5,
     hasInsulatedBox: false,
@@ -44,7 +53,7 @@ export default function Register() {
     setError('');
     try {
       await register(form);
-      navigate(form.role === 'rider' ? '/rider' : '/client');
+      navigate(form.role === 'rider' ? '/rider' : form.role === 'fleet_owner' ? '/fleet' : '/client');
     } catch (err) {
       setError(errorMessage(err, 'Could not create the account.'));
     } finally {
@@ -183,6 +192,25 @@ export default function Register() {
             </div>
           )}
 
+          {form.role === 'fleet_owner' && (
+            <div className="sm:col-span-2">
+              <label className="label" htmlFor="fleet-name">
+                Fleet or business name
+              </label>
+              <input
+                id="fleet-name"
+                value={form.fleetName}
+                onChange={(event) => setForm({ ...form, fleetName: event.target.value })}
+                className="input"
+                maxLength={120}
+                required
+              />
+              <p className="mt-1 text-xs text-slate-500">
+                You can add bikes and invite riders after setting up your account.
+              </p>
+            </div>
+          )}
+
           <div className="sm:col-span-2">
             <label className="label" htmlFor="password">
               Password
@@ -201,7 +229,13 @@ export default function Register() {
         </div>
 
         <button type="submit" disabled={busy} className="btn-primary mt-6 w-full">
-          {busy ? 'Creating account…' : form.role === 'rider' ? 'Create rider account' : 'Create sender account'}
+          {busy
+            ? 'Creating account…'
+            : form.role === 'rider'
+              ? 'Create rider account'
+              : form.role === 'fleet_owner'
+                ? 'Create fleet account'
+                : 'Create sender account'}
         </button>
 
         <p className="mt-4 text-center text-sm text-slate-600">

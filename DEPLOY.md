@@ -25,6 +25,16 @@ Set these on the Vercel project (Production and Preview):
 | `PAYNOW_INTEGRATION_ID` | supplied by PayNow | Leave empty to pause top-ups |
 | `PAYNOW_INTEGRATION_KEY` | supplied by PayNow | |
 | `PAYNOW_AUTHEMAIL` | merchant email | Only for PayNow test integrations |
+| `SUPER_ADMIN_EMAIL` | `muchechesio@gmail.com` | The single email permitted to become super administrator |
+| `SUPER_ADMIN_NAME` | `Super Administrator` | Optional name used if bootstrap creates the account |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Firebase Admin service-account JSON | Keep private; enables server-sent Web Push |
+| `VITE_FIREBASE_API_KEY` | Firebase web app config | Optional override; restrict its domains in Google Cloud |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Firebase web app config | Optional override |
+| `VITE_FIREBASE_PROJECT_ID` | Firebase web app config | Optional override |
+| `VITE_FIREBASE_STORAGE_BUCKET` | Firebase web app config | Optional override |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Firebase web app config | Optional override |
+| `VITE_FIREBASE_APP_ID` | Firebase web app config | Optional override |
+| `VITE_FIREBASE_VAPID_KEY` | Firebase Web Push certificate | Public client setting from Firebase Cloud Messaging settings |
 
 Add the PayNow keys from the CLI, e.g.:
 
@@ -45,13 +55,15 @@ reuses the root `node_modules` (root `package.json` carries the server dependenc
 
 ## 3. Create the super admin
 
-Run the bootstrap script locally against the production database:
+Set `SUPER_ADMIN_EMAIL=muchechesio@gmail.com` and the production `MONGODB_URI` in `server/.env`,
+then run the bootstrap script locally in an interactive terminal:
 
 ```bash
-npm run bootstrap:admin -- --email you@example.com --password 'long-password' --name "Your Name"
+npm run bootstrap:admin -- --email muchechesio@gmail.com
 ```
 
-(it reads `MONGODB_URI` from `server/.env`). The same script can promote an existing account.
+The script prompts for the password without echoing it and requires at least 12 characters. It can
+promote an existing account with that email. Never pass the password as a command-line argument.
 
 ## 4. PayNow result URL
 

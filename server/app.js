@@ -53,6 +53,8 @@ app.get('/api/meta', (req, res) => {
 });
 
 app.use('/api/auth', require('./routes/auth'));
+app.use('/api/fleet', require('./routes/fleet'));
+app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/geo', require('./routes/geo'));
 app.use('/api/deliveries', require('./routes/deliveries'));
 app.use('/api/media', require('./routes/media'));

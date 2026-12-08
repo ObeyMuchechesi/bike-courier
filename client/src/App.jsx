@@ -14,6 +14,9 @@ import RiderEarnings from './pages/RiderEarnings';
 import DeliveryDetail from './pages/DeliveryDetail';
 import Wallet from './pages/Wallet';
 import Admin from './pages/Admin';
+import FleetDashboard from './pages/FleetDashboard';
+import FleetInvitation from './pages/FleetInvitation';
+import SuperAdmin from './pages/SuperAdmin';
 import InstallPrompt from './pwa/InstallPrompt';
 
 function Protected({ roles, children }) {
@@ -21,8 +24,13 @@ function Protected({ roles, children }) {
 
   if (loading) return <Loader label="Checking your session…" />;
   if (!user) return <Navigate to="/login" replace />;
-  if (roles && !roles.includes(user.role)) return <Navigate to="/dashboard" replace />;
+  if (roles && !roles.includes(user.role)) return <Navigate to={homeFor(user.role)} replace />;
   return children;
+}
+
+function DashboardRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={homeFor(user.role)} replace />;
 }
 
 function HomeRoute() {
@@ -42,12 +50,13 @@ export default function App() {
         <Route index element={<HomeRoute />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/fleet/invitations/:token" element={<FleetInvitation />} />
 
         <Route
           path="/dashboard"
           element={
             <Protected>
-              <Dashboard />
+              <DashboardRedirect />
             </Protected>
           }
         />
@@ -142,8 +151,24 @@ export default function App() {
         <Route
           path="/admin"
           element={
-            <Protected roles={['admin']}>
+            <Protected roles={['admin', 'superadmin']}>
               <Admin />
+            </Protected>
+          }
+        />
+        <Route
+          path="/fleet"
+          element={
+            <Protected roles={['fleet_owner']}>
+              <FleetDashboard />
+            </Protected>
+          }
+        />
+        <Route
+          path="/superadmin"
+          element={
+            <Protected roles={['superadmin']}>
+              <SuperAdmin />
             </Protected>
           }
         />

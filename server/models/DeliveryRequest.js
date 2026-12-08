@@ -62,6 +62,8 @@ const deliveryRequestSchema = new mongoose.Schema(
       index: true,
     },
     assignedRider: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    assignedFleet: { type: mongoose.Schema.Types.ObjectId, ref: 'Fleet', index: true },
+    assignedVehicle: { type: mongoose.Schema.Types.ObjectId, ref: 'FleetVehicle' },
     acceptedBid: { type: mongoose.Schema.Types.ObjectId, ref: 'Bid' },
     bidCount: { type: Number, default: 0 },
     pickupPhoto: { type: mongoose.Schema.Types.ObjectId, ref: 'Media' },

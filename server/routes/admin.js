@@ -6,12 +6,135 @@ const WalletTransaction = require('../models/WalletTransaction');
 const Bid = require('../models/Bid');
 const wallet = require('../services/wallet');
 const marketplacePricing = require('../services/marketplacePricing');
+const { notifyUsers } = require('../services/notifications');
+const Fleet = require('../models/Fleet');
+const SafetyEvent = require('../models/SafetyEvent');
+const AuthSession = require('../models/AuthSession');
+const NotificationSubscription = require('../models/NotificationSubscription');
 const { auth } = require('../middleware/auth');
 const { toAmount } = require('../services/money');
 
 const router = express.Router();
 
-router.use(auth('admin'));
+router.use(auth('admin', 'superadmin'));
+
+router.get('/overview', auth('superadmin'), async (req, res, next) => {
+  try {
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const [
+      clients,
+      riders,
+      fleetOwners,
+      activeRiders,
+      fleets,
+      deliveries,
+      recentDeliveries,
+      recentUsers,
+      recentTransactions,
+      openSos,
+      revenueRows,
+      weeklyUsers,
+      weeklyDeliveries,
+      bids,
+      walletRows,
+    ] = await Promise.all([
+      User.countDocuments({ role: 'client' }),
+      User.countDocuments({ role: 'rider' }),
+      User.countDocuments({ role: 'fleet_owner' }),
+      User.countDocuments({ role: 'rider', isAvailable: true, isBlocked: false }),
+      Fleet.countDocuments({}),
+      DeliveryRequest.aggregate([
+        {
+          $group: {
+            _id: '$status',
+            count: { $sum: 1 },
+            grossFare: {
+              $sum: {
+                $cond: [{ $eq: ['$status', 'delivered'] }, { $ifNull: ['$finalAmount', 0] }, 0],
+              },
+            },
+          },
+        },
+      ]),
+      DeliveryRequest.find({})
+        .populate('client', 'name')
+        .populate('assignedRider', 'name')
+        .sort({ updatedAt: -1 })
+        .limit(10)
+        .select('title status finalAmount createdAt updatedAt'),
+      User.find({ role: { $in: ['client', 'rider', 'fleet_owner'] } })
+        .sort({ createdAt: -1 })
+        .limit(8)
+        .select('name email role createdAt isBlocked'),
+      WalletTransaction.find({})
+        .sort({ createdAt: -1 })
+        .limit(8)
+        .populate('user', 'name email role')
+        .select('amount type description createdAt user'),
+      SafetyEvent.countDocuments({ status: 'open' }),
+      WalletTransaction.aggregate([
+        { $match: { type: { $in: ['bid_fee', 'unlock_fee', 'commission'] } } },
+        { $group: { _id: null, total: { $sum: { $multiply: ['$amount', -1] } } } },
+      ]),
+      User.countDocuments({ createdAt: { $gte: since } }),
+      DeliveryRequest.countDocuments({ createdAt: { $gte: since } }),
+      Bid.countDocuments({}),
+      Wallet.aggregate([{ $group: { _id: null, total: { $sum: '$balance' } } }]),
+    ]);
+
+    const statusCounts = Object.fromEntries(deliveries.map((row) => [row._id, row.count]));
+    res.json({
+      kpis: {
+        clients,
+        riders,
+        fleetOwners,
+        activeRiders,
+        fleets,
+        deliveries: Object.values(statusCounts).reduce((sum, count) => sum + count, 0),
+        openDeliveries: statusCounts.bidding || 0,
+        activeDeliveries:
+          (statusCounts.assigned || 0) + (statusCounts.picked_up || 0) + (statusCounts.in_transit || 0),
+        completedDeliveries: statusCounts.delivered || 0,
+        cancelledDeliveries: statusCounts.cancelled || 0,
+        grossDeliveredFare: deliveries.find((row) => row._id === 'delivered')?.grossFare || 0,
+        feeRevenue: revenueRows[0]?.total || 0,
+        bids,
+        walletFloat: walletRows[0]?.total || 0,
+        openSos,
+        newUsers7d: weeklyUsers,
+        newDeliveries7d: weeklyDeliveries,
+      },
+      recentDeliveries: recentDeliveries.map((job) => ({
+        _id: job._id,
+        title: job.title,
+        status: job.status,
+        finalAmount: job.finalAmount ?? null,
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+        clientName: job.client?.name || 'Client',
+        riderName: job.assignedRider?.name || null,
+      })),
+      recentUsers: recentUsers.map((user) => ({
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        isBlocked: user.isBlocked,
+        createdAt: user.createdAt,
+      })),
+      recentTransactions: recentTransactions.map((transaction) => ({
+        _id: transaction._id,
+        amount: transaction.amount,
+        type: transaction.type,
+        description: transaction.description,
+        createdAt: transaction.createdAt,
+        userName: transaction.user?.name || 'Account',
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get('/stats', async (req, res, next) => {
   try {
@@ -62,6 +185,12 @@ router.get('/users', async (req, res, next) => {
   try {
     const filter = {};
     if (req.query.role) filter.role = req.query.role;
+    if (req.user.role !== 'superadmin') {
+      if (req.query.role === 'superadmin') {
+        return res.status(403).json({ error: 'FORBIDDEN', message: 'Only the super administrator can view that account.' });
+      }
+      filter.role = filter.role ? filter.role : { $ne: 'superadmin' };
+    }
     if (req.query.q) {
       const term = new RegExp(String(req.query.q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       filter.$or = [{ name: term }, { email: term }, { phone: term }];
@@ -86,9 +215,20 @@ router.patch('/users/:id', async (req, res, next) => {
   try {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ error: 'NOT_FOUND', message: 'User not found.' });
+    if (user.role === 'superadmin') {
+      return res.status(403).json({ error: 'PROTECTED_ACCOUNT', message: 'The super-administrator account cannot be blocked here.' });
+    }
 
-    if (req.body.isBlocked !== undefined) user.isBlocked = Boolean(req.body.isBlocked);
+    if (req.body.isBlocked !== undefined) {
+      user.isBlocked = Boolean(req.body.isBlocked);
+    }
     await user.save();
+    if (user.isBlocked) {
+      await Promise.all([
+        AuthSession.updateMany({ user: user._id, revokedAt: null }, { $set: { revokedAt: new Date() } }),
+        NotificationSubscription.deleteMany({ user: user._id }),
+      ]);
+    }
     res.json({ user: user.toPublic() });
   } catch (err) {
     next(err);
@@ -161,10 +301,18 @@ router.post('/deliveries/:id/cancel', async (req, res, next) => {
       return res.status(409).json({ error: 'LOCKED', message: 'This delivery is already closed.' });
     }
 
+    const pendingBids = await Bid.find({ deliveryRequest: job._id, status: 'pending' }).select('rider');
     job.status = 'cancelled';
     job.cancelledAt = new Date();
     await job.save();
     await Bid.updateMany({ deliveryRequest: job._id, status: 'pending' }, { $set: { status: 'rejected' } });
+    await notifyUsers(pendingBids.map((bid) => bid.rider), {
+      type: 'delivery_cancelled',
+      title: 'Delivery cancelled',
+      body: `Operations cancelled "${job.title}".`,
+      url: `/rider/jobs/${job._id}`,
+      data: { deliveryId: String(job._id) },
+    });
     await job.populate('client', 'name rating phone');
 
     res.json({ delivery: job.toPublic({ unlocked: true, viewer: req.user }) });

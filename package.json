@@ -12,7 +12,7 @@
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
     "start": "npm --prefix server start",
-    "bootstrap:admin": "npm --prefix server run bootstrap:admin",
+    "bootstrap:admin": "npm --prefix server run bootstrap:admin --",
     "migrate:bike-fields": "node server/scripts/migrate-bike-fields.js",
     "test:api": "node scripts/api-test.mjs"
   },
@@ -21,8 +21,13 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.1",
+    "firebase-admin": "^13.6.1",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.8.0",
     "morgan": "^1.10.0"
+  },
+  "overrides": {
+    "@firebase/database": "1.1.5",
+    "@firebase/database-compat": "2.1.7"
   }
 }

@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import BottomNav from './BottomNav';
+import NotificationCenter from './NotificationCenter';
 import { useAuth } from '../context/AuthContext';
 import { homeFor, initials, money } from '../lib/format';
 import useSystemTheme from '../lib/useSystemTheme';
@@ -21,8 +22,16 @@ const navFor = (role) => {
   }
   if (role === 'admin') {
     return [
-      { to: '/dashboard', label: 'Dashboard' },
       { to: '/admin', label: 'Console' },
+    ];
+  }
+  if (role === 'fleet_owner') {
+    return [{ to: '/fleet', label: 'Fleet dashboard' }];
+  }
+  if (role === 'superadmin') {
+    return [
+      { to: '/superadmin', label: 'Overview' },
+      { to: '/admin', label: 'Operations console' },
     ];
   }
   return [];
@@ -82,6 +91,7 @@ export default function Layout() {
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {!immersiveClientMap && <NotificationCenter />}
             {user?.role === 'rider' && (
               <span
                 className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${
@@ -148,6 +158,12 @@ export default function Layout() {
           </div>
         </div>
       </header>
+
+      {immersiveClientMap && (
+        <div className="pointer-events-none absolute right-4 top-[calc(env(safe-area-inset-top)_+_1rem)] z-[60] rounded-xl bg-[#1c1c1e] shadow-xl [&>*]:pointer-events-auto">
+          <NotificationCenter />
+        </div>
+      )}
 
       {fullBleed ? (
         <main className="min-h-0 flex-1 overflow-hidden">

@@ -1,10 +1,13 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const Fleet = require('../models/Fleet');
 const wallet = require('../services/wallet');
 const paynow = require('../services/paynow');
 const { fees } = require('../config/fees');
 const { signToken, auth } = require('../middleware/auth');
+const authSessions = require('../services/authSessions');
+const { rollbackNewAccount } = require('../services/provisioning');
 const { validEmail, normalizePhone } = require('../services/money');
 
 const router = express.Router();
@@ -17,10 +20,22 @@ const cleanCapacity = (value) => {
   return Math.min(10, Math.max(1, Math.round(kg * 10) / 10));
 };
 
-const sessionPayload = async (user) => {
+const sessionPayload = async (user, userAgent) => {
+  const account = await wallet.ensureWallet(user._id);
+  const session = await authSessions.createSession(user, signToken, userAgent);
+  return {
+    ...session,
+    user: user.toPublic(),
+    wallet: { balance: account.balance, currency: account.currency },
+    fees: fees(),
+    payments: { paynow: paynow.isConfigured() },
+  };
+};
+
+const refreshedPayload = async (user, token) => {
   const account = await wallet.ensureWallet(user._id);
   return {
-    token: signToken(user),
+    token,
     user: user.toPublic(),
     wallet: { balance: account.balance, currency: account.currency },
     fees: fees(),
@@ -36,8 +51,19 @@ const badRequest = (message, code = 'VALIDATION') => {
 };
 
 router.post('/register', async (req, res, next) => {
+  let user;
   try {
-    const { name, email, password, role, phone, vehicleType, carrierCapacityKg, hasInsulatedBox } =
+    const {
+      name,
+      email,
+      password,
+      role,
+      phone,
+      vehicleType,
+      carrierCapacityKg,
+      hasInsulatedBox,
+      fleetName,
+    } =
       req.body || {};
     const cleanName = String(name || '').trim();
     const cleanEmail = String(email || '').toLowerCase().trim();
@@ -46,11 +72,14 @@ router.post('/register', async (req, res, next) => {
     if (cleanName.length < 2) throw badRequest('Enter your full name.');
     if (!validEmail(cleanEmail)) throw badRequest('Enter a valid email address.');
     if (String(password || '').length < 8) throw badRequest('Use a password of at least 8 characters.');
-    if (!['client', 'rider'].includes(requestedRole)) {
-      throw badRequest('Choose whether you are sending deliveries or riding.');
+    if (!['client', 'rider', 'fleet_owner'].includes(requestedRole)) {
+      throw badRequest('Choose whether you are sending deliveries, riding or managing a fleet.');
     }
     if (requestedRole === 'rider' && normalizePhone(phone).length < 10) {
       throw badRequest('Riders need a phone number so clients can reach them.');
+    }
+    if (requestedRole === 'fleet_owner' && String(fleetName || '').trim().length < 2) {
+      throw badRequest('Enter your fleet or business name.');
     }
 
     const existing = await User.findOne({ email: cleanEmail });
@@ -61,7 +90,7 @@ router.post('/register', async (req, res, next) => {
       throw error;
     }
 
-    const user = await User.create({
+    user = await User.create({
       name: cleanName,
       email: cleanEmail,
       password: await bcrypt.hash(String(password), 10),
@@ -73,6 +102,14 @@ router.post('/register', async (req, res, next) => {
       isAvailable: false,
     });
 
+    if (requestedRole === 'fleet_owner') {
+      await Fleet.create({
+        owner: user._id,
+        name: String(fleetName).trim(),
+        contactPhone: normalizePhone(phone) || undefined,
+      });
+    }
+
     const bonus = fees().signupBonus;
     if (bonus > 0) {
       await wallet.credit(user._id, bonus, 'bonus', {
@@ -80,8 +117,15 @@ router.post('/register', async (req, res, next) => {
       });
     }
 
-    res.status(201).json(await sessionPayload(user));
+    res.status(201).json(await sessionPayload(user, req.get('user-agent')));
   } catch (err) {
+    if (user) {
+      try {
+        await rollbackNewAccount(user._id);
+      } catch (cleanupError) {
+        console.error('Could not roll back a partially created account.', cleanupError);
+      }
+    }
     next(err);
   }
 });
@@ -102,11 +146,47 @@ router.post('/login', async (req, res, next) => {
       error.code = 'BLOCKED';
       throw error;
     }
+    if (user.role === 'rider' && user.fleet && user.fleetStatus === 'inactive') {
+      const error = new Error('Your rider account has been deactivated by its fleet manager.');
+      error.status = 403;
+      error.code = 'FLEET_DEACTIVATED';
+      throw error;
+    }
 
     user.lastLoginAt = new Date();
     await user.save();
 
-    res.json(await sessionPayload(user));
+    res.json(await sessionPayload(user, req.get('user-agent')));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/refresh', async (req, res, next) => {
+  try {
+    const refreshed = await authSessions.refreshSession(req.body?.refreshToken, signToken);
+    if (!refreshed) {
+      return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Session is no longer available. Sign in again.' });
+    }
+    if (refreshed.blocked) {
+      return res.status(403).json({ error: 'BLOCKED', message: 'This account has been suspended.' });
+    }
+    if (refreshed.deactivated) {
+      return res.status(403).json({
+        error: 'FLEET_DEACTIVATED',
+        message: 'Your rider account has been deactivated by its fleet manager.',
+      });
+    }
+    res.json(await refreshedPayload(refreshed.user, refreshed.token));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/logout', async (req, res, next) => {
+  try {
+    await authSessions.revokeSession(req.body?.refreshToken);
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }
@@ -115,7 +195,10 @@ router.post('/login', async (req, res, next) => {
 router.get('/me', auth(), async (req, res, next) => {
   try {
     const account = await wallet.ensureWallet(req.user._id);
+    const legacySession =
+      req.authSessionId ? {} : await authSessions.createSession(req.user, signToken, req.get('user-agent'));
     res.json({
+      ...legacySession,
       user: req.user.toPublic(),
       wallet: { balance: account.balance, currency: account.currency },
       fees: fees(),

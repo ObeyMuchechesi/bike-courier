@@ -1,6 +1,8 @@
 const express = require('express');
 const SafetyEvent = require('../models/SafetyEvent');
 const DeliveryRequest = require('../models/DeliveryRequest');
+const User = require('../models/User');
+const { notifyUsers } = require('../services/notifications');
 const { auth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -34,6 +36,14 @@ router.post('/sos', auth('rider'), async (req, res, next) => {
       location: Array.isArray(coords) && coords.length === 2 ? coords : undefined,
       note: String(req.body.note || '').trim().slice(0, 300),
     });
+    const admins = await User.find({ role: 'superadmin', isBlocked: false }).select('_id');
+    await notifyUsers(admins.map((admin) => admin._id), {
+      type: 'sos_alert',
+      title: 'Rider SOS alert',
+      body: `${req.user.name} raised an emergency alert${delivery ? ` during "${delivery.title}"` : ''}.`,
+      url: '/superadmin',
+      data: { sosId: String(event._id), deliveryId: delivery ? String(delivery._id) : '' },
+    });
 
     res.status(201).json({
       sos: event.toPublic(),
@@ -45,7 +55,7 @@ router.post('/sos', auth('rider'), async (req, res, next) => {
 });
 
 // Admin triage queue.
-router.get('/sos', auth('admin'), async (req, res, next) => {
+router.get('/sos', auth('admin', 'superadmin'), async (req, res, next) => {
   try {
     const events = await SafetyEvent.find({})
       .sort({ createdAt: -1 })
@@ -58,7 +68,7 @@ router.get('/sos', auth('admin'), async (req, res, next) => {
   }
 });
 
-router.patch('/sos/:id', auth('admin'), async (req, res, next) => {
+router.patch('/sos/:id', auth('admin', 'superadmin'), async (req, res, next) => {
   try {
     const event = await SafetyEvent.findById(req.params.id);
     if (!event) throw fail(404, 'NOT_FOUND', 'That SOS no longer exists.');

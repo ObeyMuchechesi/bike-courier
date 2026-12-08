@@ -20,7 +20,7 @@ const userSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, maxlength: 80 },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true, select: false },
-    role: { type: String, enum: ['client', 'rider', 'admin'], required: true },
+    role: { type: String, enum: ['client', 'rider', 'fleet_owner', 'admin', 'superadmin'], required: true },
     phone: { type: String, trim: true },
     vehicleType: { type: String, enum: ['bicycle', 'scooter', 'motorcycle'] },
     carrierCapacityKg: { type: Number, min: 1, max: 10, default: 5 },
@@ -35,12 +35,16 @@ const userSchema = new mongoose.Schema(
     totalDeliveries: { type: Number, default: 0 },
     totalBids: { type: Number, default: 0 },
     isBlocked: { type: Boolean, default: false },
+    fleet: { type: mongoose.Schema.Types.ObjectId, ref: 'Fleet', index: true },
+    fleetVehicle: { type: mongoose.Schema.Types.ObjectId, ref: 'FleetVehicle' },
+    fleetStatus: { type: String, enum: ['active', 'inactive'], default: 'active' },
     lastLoginAt: Date,
   },
   { timestamps: true }
 );
 
 userSchema.index({ location: '2dsphere' });
+userSchema.index({ role: 1 }, { unique: true, partialFilterExpression: { role: 'superadmin' } });
 
 userSchema.methods.toPublic = function toPublic() {
   const coords = this.location?.coordinates;
@@ -61,6 +65,9 @@ userSchema.methods.toPublic = function toPublic() {
     ratingCount: this.ratingCount || 0,
     totalDeliveries: this.totalDeliveries,
     totalBids: this.totalBids,
+    fleet: this.fleet || null,
+    fleetVehicle: this.fleetVehicle || null,
+    fleetStatus: this.fleetStatus || 'active',
     location: coords?.length === 2 ? { lat: coords[1], lng: coords[0] } : null,
     lastLocationUpdate: this.lastLocationUpdate || null,
     createdAt: this.createdAt,

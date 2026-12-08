@@ -108,5 +108,8 @@ export const relativeTime = (value) => {
 export const homeFor = (role) => {
   if (role === 'rider') return '/rider';
   if (role === 'client') return '/client';
+  if (role === 'fleet_owner') return '/fleet';
+  if (role === 'superadmin') return '/superadmin';
+  if (role === 'admin') return '/admin';
   return '/dashboard';
 };

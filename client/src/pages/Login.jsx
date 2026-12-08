@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { errorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { homeFor } from '../lib/format';
 
 export default function Login() {
   const { login } = useAuth();
@@ -16,7 +17,7 @@ export default function Login() {
     setError('');
     try {
       const account = await login(form.email, form.password);
-      navigate(account?.role === 'rider' ? '/rider' : account?.role === 'client' ? '/client' : '/dashboard');
+      navigate(homeFor(account?.role));
     } catch (err) {
       setError(errorMessage(err, 'Could not sign in.'));
     } finally {

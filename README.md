@@ -10,6 +10,8 @@ bids, on each bid. A 12% commission is deducted from the rider's wallet when a d
   offer a price and ETA, revise an offer without an extra bid fee, add pickup/drop-off photos, share live location,
   complete with the client's OTP.
 - **Admin** — platform stats, user search, block accounts, adjust wallets, cancel deliveries, configure starting fares.
+- **Fleet operator** — register multiple bikes, invite riders with one-time setup links, and review team delivery activity.
+- **Super administrator** — system-wide KPIs, fleet and account activity, wallet movements, and delivery operations.
 
 Open deliveries remain available until the client accepts an offer or cancels. Starting fares are based on
 route distance and can be changed in the Admin console. Defaults are $3 for 0-3 km, $4 for over 3-5 km,
@@ -70,11 +72,30 @@ npm run dev:server                # API on :5000
 npm run dev:client                # app on :3000 (proxies /api to :5000)
 ```
 
-Create an admin:
+Create the allow-listed super administrator:
 
 ```bash
-npm run bootstrap:admin -- --email you@example.com --password 'long-password' --name "Your Name"
+npm run bootstrap:admin -- --email muchechesio@gmail.com
 ```
+
+Set `SUPER_ADMIN_EMAIL` to the single allowed super-admin email before running the bootstrap command.
+The script asks for the password without echoing it and never accepts it as a command-line argument.
+Fleet operators register through the app, add bikes, and invite riders with a one-time link; riders create
+their own passwords. Deactivated riders cannot sign in, but their accounts and delivery history remain
+available to the fleet owner.
+
+## Sign-in and notifications
+
+Sign-in persists across browser and PWA restarts until the user signs out or the account is disabled.
+The API uses short-lived access tokens with revocable refresh sessions; refresh secrets are stored hashed.
+In-app notifications are saved in MongoDB. Firebase Cloud Messaging adds browser push when configured.
+
+The supplied Firebase web-app config is included as the client default. Copy `client/.env.example`
+to `client/.env.local` to override it or configure the Web Push VAPID key for local development.
+Set `VITE_FIREBASE_VAPID_KEY` in Vercel and set `FIREBASE_SERVICE_ACCOUNT_JSON` on the server to the
+private Firebase Admin service-account JSON to enable browser push. The VAPID key comes from Firebase
+Console Project settings > Cloud Messaging. Restrict the Firebase web API key to the app's domains
+in Google Cloud; it is a public client identifier, not a server credential.
 
 Older databases created before the bike rules need a one-off backfill, and the API test script
 exercises the whole flow (capability filters, free bids, OTP handover, commission):

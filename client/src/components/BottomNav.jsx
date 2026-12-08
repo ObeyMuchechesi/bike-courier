@@ -25,6 +25,7 @@ const ICONS = {
   wallet: 'M3 7h15a3 3 0 0 1 3 3v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 0V6a2 2 0 0 1 2-2h11M16 13h2',
   earnings: 'M4 20V10m5 10V4m5 16v-7m5 7V7',
   console: 'M4 5h16v14H4zM8 9l3 3-3 3M13 15h4',
+  fleet: 'M3 16h18l-2-7H5l-2 7Zm3 0v3m12-3v3M7 9l1-4h8l1 4M7 19h2m6 0h2',
 };
 
 const tabsFor = (role) => {
@@ -42,10 +43,9 @@ const tabsFor = (role) => {
       { to: '/deliveries/new', label: 'Post', icon: 'post' },
     ];
   }
-  return [
-    { to: '/dashboard', label: 'Home', icon: 'home' },
-    { to: '/admin', label: 'Console', icon: 'console' },
-  ];
+  if (role === 'fleet_owner') return [{ to: '/fleet', label: 'Fleet', icon: 'fleet' }];
+  if (role === 'superadmin') return [{ to: '/superadmin', label: 'Overview', icon: 'console' }];
+  return [{ to: '/admin', label: 'Console', icon: 'console' }];
 };
 
 export default function BottomNav() {

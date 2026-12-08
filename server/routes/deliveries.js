@@ -10,6 +10,8 @@ const routing = require('../services/routing');
 const otp = require('../services/otp');
 const { CATEGORIES, calculateFare } = require('../services/pricing');
 const marketplacePricing = require('../services/marketplacePricing');
+const Fleet = require('../models/Fleet');
+const { notifyUsers } = require('../services/notifications');
 const { fees } = require('../config/fees');
 const { auth } = require('../middleware/auth');
 const { toAmount, round2 } = require('../services/money');
@@ -460,6 +462,7 @@ router.patch('/:id', auth('client'), async (req, res, next) => {
     }
 
     if (req.body.status === 'cancelled') {
+      const pendingBids = await Bid.find({ deliveryRequest: job._id, status: 'pending' }).select('rider');
       job.status = 'cancelled';
       job.cancelledAt = new Date();
       job.lastRiderLocation = undefined;
@@ -468,6 +471,13 @@ router.patch('/:id', auth('client'), async (req, res, next) => {
         { deliveryRequest: job._id, status: 'pending' },
         { $set: { status: 'rejected' } }
       );
+      await notifyUsers(pendingBids.map((bid) => bid.rider), {
+        type: 'delivery_cancelled',
+        title: 'Delivery cancelled',
+        body: `The client cancelled "${job.title}".`,
+        url: `/rider/jobs/${job._id}`,
+        data: { deliveryId: String(job._id) },
+      });
     }
 
     await job.populate('client', 'name rating phone');
@@ -591,6 +601,13 @@ router.post('/:id/bids', auth('rider'), async (req, res, next) => {
     await job.save();
     await User.updateOne({ _id: req.user._id }, { $inc: { totalBids: 1 } });
     await bid.populate('rider', 'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone');
+    await notifyUsers([job.client], {
+      type: 'new_bid',
+      title: 'New rider offer',
+      body: `${bid.rider.name} sent an offer for "${job.title}".`,
+      url: `/bids/${job._id}`,
+      data: { deliveryId: String(job._id), bidId: String(bid._id) },
+    });
 
     const balance = await wallet.balanceOf(req.user._id);
     res.status(201).json({
@@ -754,8 +771,16 @@ router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) =>
       _id: req.params.bidId,
       deliveryRequest: job._id,
       status: 'pending',
-    }).populate('rider', 'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone');
+    }).populate(
+      'rider',
+      'name rating ratingCount totalDeliveries vehicleType carrierCapacityKg hasInsulatedBox phone fleet fleetVehicle fleetStatus'
+    );
     if (!bid) throw fail(404, 'NOT_FOUND', 'That bid is no longer available.');
+    const otherBids = await Bid.find({
+      deliveryRequest: job._id,
+      _id: { $ne: bid._id },
+      status: 'pending',
+    }).select('rider');
 
     const awarded = await DeliveryRequest.findOneAndUpdate(
       { _id: job._id, status: 'bidding', assignedRider: null },
@@ -763,6 +788,8 @@ router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) =>
         $set: {
           status: 'assigned',
           assignedRider: bid.rider._id,
+          assignedFleet: bid.rider.fleetStatus === 'active' ? bid.rider.fleet : null,
+          assignedVehicle: bid.rider.fleetStatus === 'active' ? bid.rider.fleetVehicle : null,
           acceptedBid: bid._id,
           finalAmount: bid.amount,
           otpIssuedAt: new Date(),
@@ -777,6 +804,26 @@ router.post('/:id/bids/:bidId/accept', auth('client'), async (req, res, next) =>
       { deliveryRequest: job._id, _id: { $ne: bid._id }, status: 'pending' },
       { $set: { status: 'rejected' } }
     );
+
+    const recipientIds = [bid.rider._id];
+    if (awarded.assignedFleet) {
+      const fleet = await Fleet.findById(awarded.assignedFleet).select('owner');
+      if (fleet) recipientIds.push(fleet.owner);
+    }
+    await notifyUsers(recipientIds, {
+      type: 'offer_accepted',
+      title: 'Your offer was accepted',
+      body: `The client accepted your offer for "${job.title}".`,
+      url: `/rider/jobs/${job._id}`,
+      data: { deliveryId: String(job._id) },
+    });
+    await notifyUsers(otherBids.map((item) => item.rider), {
+      type: 'offer_not_selected',
+      title: 'Delivery assigned',
+      body: `The client selected another offer for "${job.title}".`,
+      url: `/rider/jobs/${job._id}`,
+      data: { deliveryId: String(job._id) },
+    });
 
     await awarded.populate('client', 'name rating phone');
     await awarded.populate('assignedRider', 'name phone vehicleType rating totalDeliveries');
@@ -838,6 +885,15 @@ router.post('/:id/status', auth('rider'), async (req, res, next) => {
     }
     await job.save();
     await job.populate('client', 'name rating phone');
+
+    const fleet = job.assignedFleet ? await Fleet.findById(job.assignedFleet).select('owner') : null;
+    await notifyUsers([job.client, fleet?.owner], {
+      type: 'delivery_status',
+      title: `Delivery ${next_.replace('_', ' ')}`,
+      body: `"${job.title}" is now ${next_.replace('_', ' ')}.`,
+      url: `/deliveries/${job._id}`,
+      data: { deliveryId: String(job._id), status: next_ },
+    });
 
     const balance = await wallet.balanceOf(req.user._id);
     res.json({
