@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import AddressPicker from '../components/AddressPicker';
 import { Notice, PageHeader } from '../components/ui';
@@ -10,10 +10,15 @@ const MAX_WEIGHT_KG = 10;
 
 export default function PostDelivery() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedCategory = searchParams.get('category');
+  const initialCategory = CATEGORY_OPTIONS.some((category) => category.id === requestedCategory)
+    ? requestedCategory
+    : 'small_parcel';
   const [form, setForm] = useState({
     title: '',
     description: '',
-    parcelCategory: 'small_parcel',
+    parcelCategory: initialCategory,
     weightKg: '',
     lengthCm: '',
     widthCm: '',

@@ -11,24 +11,32 @@ const escapeHtml = (value) =>
     return map[char];
   });
 
-const pinIcon = ({ tone = 'brand', label = '' }) => {
-  const tones = {
-    brand: 'bg-brand-600',
-    ink: 'bg-ink-900',
-    rose: 'bg-rose-500',
-  };
+const pinIcon = ({ tone = 'brand', label = '', dark = false }) => {
+  const tones = dark
+    ? {
+        brand: 'bg-brand-500 text-white',
+        ink: 'bg-white text-ink-900',
+        rose: 'bg-rose-500 text-white',
+      }
+    : {
+        brand: 'bg-brand-600 text-white',
+        ink: 'bg-ink-900 text-white',
+        rose: 'bg-rose-500 text-white',
+      };
   const initial = label ? escapeHtml(String(label).charAt(0).toUpperCase()) : '';
   return L.divIcon({
     className: 'map-pin',
     iconSize: [34, 34],
     iconAnchor: [17, 17],
-    html: `<span class="flex h-[34px] w-[34px] items-center justify-center rounded-full border-[3px] border-white text-[12px] font-bold text-white shadow-float ${
-      tones[tone] || tones.brand
-    }">${initial || '<span class="h-2 w-2 rounded-full bg-white"></span>'}</span>`,
+    html: `<span class="flex h-[34px] w-[34px] items-center justify-center rounded-full border-[3px] ${
+      dark ? 'border-[#17181c]' : 'border-white'
+    } text-[12px] font-bold shadow-float ${tones[tone] || tones.brand}">${
+      initial || '<span class="h-2 w-2 rounded-full bg-current"></span>'
+    }</span>`,
   });
 };
 
-function ViewController({ points, zoom }) {
+function ViewController({ points, zoom, center }) {
   const map = useMap();
   const key = points.map((point) => `${point.lat.toFixed(5)},${point.lng.toFixed(5)}`).join('|');
 
@@ -39,7 +47,7 @@ function ViewController({ points, zoom }) {
 
   useEffect(() => {
     if (!points.length) {
-      map.setView(HARARE, zoom);
+      map.setView(center, zoom);
       return;
     }
     if (points.length === 1) {
@@ -51,7 +59,7 @@ function ViewController({ points, zoom }) {
       maxZoom: 15,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, map, zoom]);
+  }, [key, map, zoom, center[0], center[1]]);
 
   return null;
 }
@@ -68,6 +76,7 @@ export default function MapCanvas({
   height,
   className = '',
   onSelect,
+  dark = false,
 }) {
   const points = markers.filter((marker) => Number.isFinite(marker.lat) && Number.isFinite(marker.lng));
   const fallback = center || [HARARE[0], HARARE[1]];
@@ -80,14 +89,22 @@ export default function MapCanvas({
         zoom={zoom}
         scrollWheelZoom={false}
         zoomControl={false}
-        className="h-full w-full"
+        className={`h-full w-full ${dark ? 'map-dark' : ''}`}
       >
         <TileLayer
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url={
+            dark
+              ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+              : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+          }
+          attribution={
+            dark
+              ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>'
+              : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          }
           maxZoom={19}
         />
-        <ViewController points={points} zoom={zoom} />
+        <ViewController points={points} zoom={zoom} center={fallback} />
         {radiusKm && points.length === 1 && (
           <Circle
             center={[points[0].lat, points[0].lng]}
@@ -99,7 +116,7 @@ export default function MapCanvas({
           <Marker
             key={marker.id}
             position={[marker.lat, marker.lng]}
-            icon={pinIcon(marker)}
+            icon={pinIcon({ ...marker, dark })}
             eventHandlers={onSelect ? { click: () => onSelect(marker) } : undefined}
           />
         ))}

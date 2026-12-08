@@ -1,4 +1,4 @@
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { homeFor } from '../lib/format';
 
@@ -50,10 +50,17 @@ const tabsFor = (role) => {
 export default function BottomNav() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   if (!user) return null;
+  const darkMap =
+    location.pathname === '/jobs' || (user.role === 'client' && location.pathname === '/client');
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+    <nav
+      className={`fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden ${
+        darkMap ? 'border-white/10 bg-[#121316]/95' : 'border-ink-200 bg-white/95'
+      }`}
+    >
       <div className="flex items-stretch">
         {tabsFor(user.role).map((tab) => (
           <NavLink
@@ -61,7 +68,13 @@ export default function BottomNav() {
             to={tab.to}
             className={({ isActive }) =>
               `flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold transition ${
-                isActive ? 'text-brand-700' : 'text-ink-500'
+                isActive
+                  ? darkMap
+                    ? 'text-brand-200'
+                    : 'text-brand-700'
+                  : darkMap
+                    ? 'text-gray-400'
+                    : 'text-ink-500'
               }`
             }
           >
@@ -75,7 +88,9 @@ export default function BottomNav() {
             logout();
             navigate('/login');
           }}
-          className="flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold text-ink-500"
+          className={`flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold ${
+            darkMap ? 'text-gray-400' : 'text-ink-500'
+          }`}
         >
           <Icon path="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h9" />
           Sign out

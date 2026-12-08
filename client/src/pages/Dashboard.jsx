@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import BidModal from '../components/BidModal';
+import ClientMapHome from '../components/ClientMapHome';
 import DeliveryCard from '../components/DeliveryCard';
 import ReturnTripToggle from '../components/ReturnTripToggle';
 import RiderCapability from '../components/RiderCapability';
@@ -163,63 +164,7 @@ export default function Dashboard() {
   }
 
   if (user.role === 'client') {
-    const live = deliveries.filter((job) => job.status === 'bidding');
-    const active = deliveries.filter((job) => ['assigned', 'picked_up', 'in_transit'].includes(job.status));
-    const done = deliveries.filter((job) => job.status === 'delivered');
-
-    return (
-      <div className="space-y-8">
-        <PageHeader
-          eyebrow={`Hello, ${user.name.split(' ')[0]}`}
-          title="Your deliveries"
-          description="Post a job, compare rider bids and track the delivery to the door."
-          action={
-            <Link to="/deliveries/new" className="btn-primary">
-              Post a delivery
-            </Link>
-          }
-        />
-
-        {error && <Notice tone="error">{error}</Notice>}
-
-        <div className="grid gap-4 sm:grid-cols-3">
-          <StatCard label="Taking bids" value={live.length} tone="emerald" hint="Waiting for riders" />
-          <StatCard label="In progress" value={active.length} hint="Assigned or on the way" />
-          <StatCard label="Delivered" value={done.length} />
-        </div>
-
-        <section className="grid gap-4 lg:grid-cols-2">
-          {deliveries.length === 0 ? (
-            <div className="lg:col-span-2">
-              <EmptyState
-                title="Nothing posted yet"
-                description="Create your first delivery and let nearby riders come to you with a price."
-                action={
-                  <Link to="/deliveries/new" className="btn-primary">
-                    Post a delivery
-                  </Link>
-                }
-              />
-            </div>
-          ) : (
-            deliveries.slice(0, 6).map((job) => (
-              <DeliveryCard
-                key={job._id}
-                job={job}
-                to={job.status === 'bidding' ? `/bids/${job._id}` : `/deliveries/${job._id}`}
-                actionLabel={job.status === 'bidding' ? 'View bids' : 'Details'}
-              />
-            ))
-          )}
-        </section>
-
-        {live.length > 0 && (
-          <Notice tone="info">
-            Tip: deliveries with a budget and a clear description attract more bids.
-          </Notice>
-        )}
-      </div>
-    );
+    return <ClientMapHome deliveries={deliveries} error={error} user={user} />;
   }
 
   const activeJobs = deliveries.filter((job) => ['assigned', 'picked_up', 'in_transit'].includes(job.status));

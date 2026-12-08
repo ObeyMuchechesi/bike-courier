@@ -56,7 +56,24 @@
   font-size: 10px;
   background: rgba(255, 255, 255, 0.75) !important;
 }
+.map-dark .leaflet-control-attribution {
+  color: #cbd5e1;
+  background: rgba(18, 19, 22, 0.8) !important;
+}
+.map-dark .leaflet-control-attribution a {
+  color: #a7f3d0;
+}
+.map-dark.leaflet-container {
+  background: #101114;
+}
 .map-pin {
   background: transparent;
   border: 0;
+}
+
+.scrollbar-hide {
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
 }
