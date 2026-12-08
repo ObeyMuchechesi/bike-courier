@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { CATEGORY_OPTIONS, statusLabel } from '../lib/format';
@@ -25,23 +25,69 @@ const HOME_SHORTCUTS = [
   { id: 'small_parcel', label: 'Parcel', category: 'small_parcel' },
 ];
 
+const locationErrorMessage = (code) => {
+  if (code === 1) return 'Location permission denied. Allow location access to center the map on you.';
+  if (code === 2) return 'Your location is unavailable. Showing the saved or default map area.';
+  return 'Location request timed out. Showing the saved or default map area.';
+};
+
 export default function ClientMapHome({ deliveries, error, user }) {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const [selectedPin, setSelectedPin] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const pickupAddress = user.location?.address || user.location?.area;
-  const areaLabel = user.location?.area || 'Harare, ZW';
+  const [livePosition, setLivePosition] = useState(null);
+  const [locationError, setLocationError] = useState('');
+  const pickupAddress = livePosition
+    ? 'Your current location'
+    : user.location?.address ||
+      user.location?.area ||
+      (locationError ? 'Choose a pickup point' : 'Detecting your location…');
+  const areaLabel = livePosition
+    ? 'Current location'
+    : user.location?.area || (locationError ? 'Harare, ZW' : 'Locating…');
   const savedCenter =
     user.location &&
     Number.isFinite(Number(user.location.lat)) &&
     Number.isFinite(Number(user.location.lng))
       ? [Number(user.location.lat), Number(user.location.lng)]
       : null;
-  const center = savedCenter || HARARE_CENTER;
+  const center = livePosition ? [livePosition.lat, livePosition.lng] : savedCenter || HARARE_CENTER;
+
+  useEffect(() => {
+    if (!navigator.geolocation) {
+      setLocationError('This browser does not support live location. Showing the saved or default map area.');
+      return undefined;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      ({ coords }) => {
+        if (!Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) {
+          setLocationError('The device returned an invalid location. Showing the saved or default map area.');
+          return;
+        }
+        setLivePosition({ lat: coords.latitude, lng: coords.longitude });
+        setLocationError('');
+      },
+      (error) => setLocationError(locationErrorMessage(error.code)),
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, []);
+
   const markers = useMemo(() => {
     const pins = [];
-    if (user.location) {
+    if (livePosition) {
+      pins.push({
+        id: 'you',
+        lat: livePosition.lat,
+        lng: livePosition.lng,
+        tone: 'brand',
+        label: 'You',
+        title: 'Your live location',
+      });
+    } else if (user.location) {
       const lat = Number(user.location.lat);
       const lng = Number(user.location.lng);
       if (Number.isFinite(lat) && Number.isFinite(lng)) {
@@ -69,7 +115,7 @@ export default function ClientMapHome({ deliveries, error, user }) {
       );
     });
     return pins;
-  }, [deliveries, user.location]);
+  }, [deliveries, livePosition, user.location]);
 
   const openDelivery = (delivery) =>
     delivery.status === 'bidding' ? `/bids/${delivery._id}` : `/deliveries/${delivery._id}`;
@@ -114,6 +160,15 @@ export default function ClientMapHome({ deliveries, error, user }) {
             </svg>
           </Link>
         </div>
+
+        {locationError && (
+          <p
+            role="status"
+            className="pointer-events-auto mt-3 max-w-sm rounded-xl border border-white/10 bg-[#1c1c1e]/95 px-3 py-2 text-xs leading-relaxed text-gray-300 shadow-xl"
+          >
+            {locationError}
+          </p>
+        )}
 
         {menuOpen && (
           <div
