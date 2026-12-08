@@ -701,7 +701,9 @@ export default function DeliveryDetail() {
                       {upcomingStep?.step.instruction ||
                         (roadRoute?.source === 'osrm'
                           ? 'Follow the highlighted road to the next stop.'
-                          : 'Waiting for a route and GPS fix…')}
+                          : roadRoute?.source === 'estimate'
+                            ? 'Turn-by-turn road guidance is unavailable. Use an external maps app for directions.'
+                            : 'Waiting for a route and GPS fix…')}
                     </p>
                     {upcomingStep && (
                       <p className="mt-1 text-sm text-slate-700">
