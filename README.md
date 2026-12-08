@@ -17,9 +17,10 @@ bids, on each bid. A 12% commission is deducted from the rider's wallet when a d
 - The feed filters by capacity and insulation before distance, so riders only see what they can carry.
 - Route distance and ride time come from OSRM (no key); if it is unreachable the server falls back to
   a scaled straight-line estimate so posting never fails.
-- Active delivery screens draw OSRM road geometry for the client and assigned rider. Riders can open
-  the next stop in Apple Maps on iOS or Google Maps elsewhere for turn-by-turn directions; live GPS
-  sharing remains opt-in and updates while enabled.
+- Active delivery screens draw road geometry and upcoming turn instructions for the client and
+  assigned rider. Set `ORS_API_KEY` to use OpenRouteService's cycling profile; OSRM driving routes
+  remain the no-key fallback. Riders can also open the next stop in Apple Maps on iOS or Google Maps
+  elsewhere. Live GPS sharing is opt-in and updates while enabled.
 
 ## Stack
 
@@ -29,11 +30,10 @@ bids, on each bid. A 12% commission is deducted from the rider's wallet when a d
 - PayNow (Zimbabwe) for in-app wallet top-ups: EcoCash and OneMoney phone prompts
 - Deployed on Vercel as one serverless API function plus a static client
 
-Real-time bid updates use polling (8–12s) rather than Socket.IO, because Vercel's serverless
-functions cannot hold a WebSocket connection. If you move the API to an always-on host
-(Render, Railway, Fly), adding Socket.IO is a drop-in change on top of the same routes.
-Delivery details poll for status and rider location; the rider's displayed road route is recalculated
-at most every 30 seconds as their shared location changes.
+Real-time bid updates and delivery tracking use polling rather than Socket.IO because Vercel's
+serverless functions cannot keep WebSocket connections open. Delivery details poll for status and
+rider location; the rider's displayed route is recalculated at most every 30 seconds as their
+shared location changes. An always-on API host could support Socket.IO if needed.
 
 ## Wallet economics
 

@@ -32,6 +32,9 @@ const routeQuery = (stop) => {
     : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 };
 
+const routeDistanceLabel = (distanceMeters) =>
+  distanceMeters >= 1000 ? km(distanceMeters / 1000) : `${Math.round(distanceMeters / 10) * 10} m`;
+
 const MapCanvas = lazy(() => import('../components/MapCanvas'));
 
 const steps = ['bidding', 'assigned', 'picked_up', 'in_transit', 'delivered'];
@@ -145,7 +148,7 @@ export default function DeliveryDetail() {
       .then(({ data }) => {
         if (cancelled) return;
         setRoadRoute(data.route);
-        if (data.route?.source !== 'osrm') {
+        if (!['ors', 'osrm'].includes(data.route?.source)) {
           setRouteError('Road routing is unavailable right now. Use the maps app for turn-by-turn directions.');
         }
       })
@@ -509,10 +512,34 @@ export default function DeliveryDetail() {
                   </Suspense>
                 </div>
                 {routeError && <p className="mt-2 text-xs text-amber-700">{routeError}</p>}
-                {roadRoute?.source === 'osrm' && (
+                {['ors', 'osrm'].includes(roadRoute?.source) && (
                   <p className="mt-2 text-xs text-slate-500">
-                    Road route · {km(roadRoute.distanceKm)} · about {duration(roadRoute.minutes)}
+                    {roadRoute.source === 'ors' ? 'Cycling route' : 'Road route'} · {km(roadRoute.distanceKm)} ·
+                    {' '}about {duration(roadRoute.minutes)}
                   </p>
+                )}
+                {roadRoute?.steps?.length > 0 && (
+                  <div className="mt-3 rounded-xl bg-slate-50 p-4">
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      Upcoming directions
+                    </h4>
+                    <ol className="mt-3 space-y-3">
+                      {roadRoute.steps.slice(0, 5).map((step, index) => (
+                        <li key={`${index}-${step.instruction}`} className="flex items-start gap-3">
+                          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white text-xs font-bold text-slate-700 ring-1 ring-slate-200">
+                            {index + 1}
+                          </span>
+                          <div>
+                            <p className="text-sm font-medium text-slate-800">{step.instruction}</p>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {routeDistanceLabel(step.distanceMeters)} ·{' '}
+                              {duration(Math.max(1, Math.round(step.durationSeconds / 60)))}
+                            </p>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
                 )}
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
                   {mapMarkers.some((marker) => marker.id === 'pickup') && (
