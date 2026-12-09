@@ -8,6 +8,7 @@ const { fees } = require('./config/fees');
 const paynow = require('./services/paynow');
 
 const app = express();
+if (process.env.VERCEL) app.set('trust proxy', 1);
 
 const allowedOrigins = (process.env.CLIENT_URL || '')
   .split(',')

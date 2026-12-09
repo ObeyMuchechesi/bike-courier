@@ -25,6 +25,7 @@ Set these on the Vercel project (Production and Preview):
 | `PAYNOW_INTEGRATION_ID` | supplied by PayNow | Leave empty to pause top-ups |
 | `PAYNOW_INTEGRATION_KEY` | supplied by PayNow | |
 | `PAYNOW_AUTHEMAIL` | merchant email | Only for PayNow test integrations |
+| `PAYNOW_ALLOWED_IPS` | `196.44.182.165,196.43.102.11` | Comma-separated PayNow callback IPs; both addresses are allowed by default |
 | `SUPER_ADMIN_EMAIL` | `muchechesio@gmail.com` | The single email permitted to become super administrator |
 | `SUPER_ADMIN_NAME` | `Super Administrator` | Optional name used if bootstrap creates the account |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Firebase Admin service-account JSON | Keep private; enables server-sent Web Push |
@@ -67,8 +68,10 @@ promote an existing account with that email. Never pass the password as a comman
 
 ## 4. PayNow result URL
 
-The server exposes `POST /api/paynow/result`. It is verified with the integration key, so it
-works from any origin. PayNow sends results to the `resulturl` that is built from `PUBLIC_URL`.
+The server exposes `POST /api/paynow/result`. It checks the sender IP against
+`PAYNOW_ALLOWED_IPS` and verifies the result with the integration key. The default allowlist
+includes `196.44.182.165` and `196.43.102.11`. PayNow sends results to the `resulturl` that is
+built from `PUBLIC_URL`.
 
 ## 5. Verify
 
